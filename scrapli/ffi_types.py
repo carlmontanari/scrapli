@@ -10,6 +10,7 @@ from ctypes import (
 from ctypes import _CFuncPtr as FuncPtr  # type: ignore[attr-defined]
 from ctypes import (
     _Pointer,
+    addressof,
     c_bool,
     c_char_p,
     c_int,
@@ -26,7 +27,7 @@ from ctypes import (
     string_at,
 )
 from enum import IntEnum
-from logging import CRITICAL, DEBUG, FATAL, INFO, NOTSET, WARN, Logger
+from logging import CRITICAL, DEBUG, FATAL, INFO, NOTSET, WARN, Logger, getLogger
 from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias
 
 from scrapli.exceptions import (
@@ -41,6 +42,8 @@ from scrapli.exceptions import (
     TimeoutException,
     TransportException,
 )
+
+logger = getLogger(__name__)
 
 DriverPointer = c_void_p
 OptionsPointer = c_void_p
@@ -479,51 +482,95 @@ NetconfCapabilitesCallbackC = CFUNCTYPE(c_void_p, c_size_t, ZigSlicePointer)
 NetconfCapabilitesCallback: TypeAlias = FuncPtr
 
 
-def capabilities_callback_wrapper(
-    cb: Callable[[list[str]], list[str]],
-) -> NetconfCapabilitesCallback:
+class CapabilitiesCallbackWrapper:
     """
-    Closure that accepts a netconf capabillities callback and returns an ffi compatible wrapper
+    Wraps a user netconf capabilities callback so it can be invoked from libscrapli.
+
+    libscrapli reads the returned slice *after* the callback returns, so the instance holds a
+    reference to the most recently returned ZigSlice to ensure it is not gc'd before then.
 
     Args:
-        cb: the capabilities handler to wrap for use in the zig bits
+        cb: the user provided capabilities callback
 
     Returns:
-        NetconfCapabilitesCallback: the capabilities callback
+        None
 
     Raises:
         N/A
 
     """
 
-    def _cb(_: c_size_t, buf: ZigSlicePointer) -> int:
-        v = buf.contents
+    def __init__(self, cb: Callable[[list[str]], list[str]]) -> None:
+        self.cb = cb
+        self.out: ZigSlice | None = None
 
-        root = ET.fromstring(v.get_decoded_contents())
+    def __call__(
+        self,
+        _: c_size_t,
+        buf: ZigSlicePointer,
+    ) -> int:
+        """
+        Invoke the user callback with the server capabilities, return the client capabilities.
 
-        caps = [
-            elem.text or ""
-            for elem in root.findall(
-                ".//nc:capability", {"nc": "urn:ietf:params:xml:ns:netconf:base:1.0"}
-            )
-        ]
+        Any exception raised while parsing the server hello or in the user callback is logged and
+        results in an empty slice being returned -- cant yeet an exception outa here otherwise we
+        would send garbage to libscrapli and it would panic.
 
-        user_capabilities = cb(caps)
+        Args:
+            _: unused user data, exists to match the cfunctype signature
+            buf: slice holding the server hello/caps xml (this one libscrapli owns)
 
-        out_elems = []
+        Returns:
+            int: the address of the ZigSlice holding the serialized capability elements to
+                include in the client hello
 
-        for cap in user_capabilities:
-            el = ET.Element("capability")
-            el.text = cap
-            out_elems.append(ET.tostring(el, encoding="unicode"))
+        Raises:
+            N/A
 
-        out_bytes = "".join(out_elems).encode()
+        """
+        try:
+            v = buf.contents
 
-        slice = ZigSlice(size=c_size_t(len(out_bytes)))
-        slice.ptr = cast(_create_buffer(len(out_bytes), init=out_bytes), POINTER(c_uint8))
+            root = ET.fromstring(v.get_decoded_contents())
 
-        # ctypes expects an int that it will wrap in c_void_p for us (because of the typing above
-        # so... we'll just always return an int, it should really never not succeed?)
-        return cast(pointer(slice), c_void_p).value or 0
+            caps = [
+                elem.text or ""
+                for elem in root.findall(
+                    ".//nc:capability", {"nc": "urn:ietf:params:xml:ns:netconf:base:1.0"}
+                )
+            ]
 
-    return NetconfCapabilitesCallbackC(_cb)
+            user_capabilities = self.cb(caps)
+
+            out_elems = []
+
+            for cap in user_capabilities:
+                el = ET.Element("capability")
+                el.text = cap
+                out_elems.append(ET.tostring(el, encoding="unicode"))
+
+            out_bytes = "".join(out_elems).encode()
+        except Exception:
+            logger.exception("exception raised in netconf capabilities callback")
+            out_bytes = b""
+
+        self.out = ZigSlice(content=out_bytes)
+
+        return addressof(self.out)
+
+    @classmethod
+    def wrap(cls, cb: Callable[[list[str]], list[str]]) -> NetconfCapabilitesCallback:
+        """
+        Wrap a user netconf capabilities callback, returning an ffi compatible function pointer.
+
+        Args:
+            cb: the capabilities handler to wrap for use in the zig bits
+
+        Returns:
+            NetconfCapabilitesCallback: the ffi compatible capabilities callback
+
+        Raises:
+            N/A
+
+        """
+        return NetconfCapabilitesCallbackC(cls(cb=cb))
