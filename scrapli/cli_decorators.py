@@ -6,7 +6,6 @@ from functools import update_wrapper
 from typing import TYPE_CHECKING, Concatenate, ParamSpec
 
 from scrapli.cli_result import Result
-from scrapli.session import DEFAULT_OPERATION_TIMEOUT_NS
 
 if TYPE_CHECKING:
     from scrapli.cli import Cli
@@ -68,16 +67,7 @@ def handle_operation_timeout(
         except Exception:
             raise
         finally:
-            if inst.ptr is not None:
-                default_timeout_ns = (
-                    inst.session_options.operation_timeout_ns
-                    if inst.session_options.operation_timeout_ns is not None
-                    else DEFAULT_OPERATION_TIMEOUT_NS
-                )
-                inst.ffi_mapping.session_mapping.set_operation_timeout_ns(
-                    inst._ptr_or_exception(),
-                    c_uint64(default_timeout_ns),
-                )
+            inst._reset_operation_timeout()
 
         return res
 
@@ -140,16 +130,7 @@ def handle_operation_timeout_async(
         except Exception:
             raise
         finally:
-            if inst.ptr is not None:
-                default_timeout_ns = (
-                    inst.session_options.operation_timeout_ns
-                    if inst.session_options.operation_timeout_ns is not None
-                    else DEFAULT_OPERATION_TIMEOUT_NS
-                )
-                inst.ffi_mapping.session_mapping.set_operation_timeout_ns(
-                    inst._ptr_or_exception(),
-                    c_uint64(default_timeout_ns),
-                )
+            inst._reset_operation_timeout()
 
         return res
 

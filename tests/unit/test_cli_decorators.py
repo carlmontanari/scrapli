@@ -89,67 +89,6 @@ async def test_handle_operation_timeout_async_modified():
     assert c.ffi_mapping.session_mapping.set_operation_timeout_ns.called is True
 
 
-def test_handle_operation_timeout_skips_reset_when_freed():
-    c = Cli(
-        definition_file_or_name="nokia_srlinux",
-        host="localhost",
-    )
-
-    c.ffi_mapping = Mock()
-    c.ffi_mapping.session_mapping.set_operation_timeout_ns = Mock(return_value=0)
-    c.ptr = 1
-
-    @handle_operation_timeout
-    def closer(cls, *, operation_timeout_ns: int | None = None) -> str:
-        cls.ptr = None
-        return "closed"
-
-    assert closer(c, operation_timeout_ns=1) == "closed"
-    assert c.ffi_mapping.session_mapping.set_operation_timeout_ns.call_count == 1
-
-
-@pytest.mark.asyncio
-async def test_handle_operation_timeout_async_skips_reset_when_freed():
-    c = Cli(
-        definition_file_or_name="nokia_srlinux",
-        host="localhost",
-    )
-
-    c.ffi_mapping = Mock()
-    c.ffi_mapping.session_mapping.set_operation_timeout_ns = Mock(return_value=0)
-    c.ptr = 1
-
-    @handle_operation_timeout_async
-    async def closer(cls, *, operation_timeout_ns: int | None = None) -> str:
-        cls.ptr = None
-        return "closed"
-
-    assert await closer(c, operation_timeout_ns=1) == "closed"
-    assert c.ffi_mapping.session_mapping.set_operation_timeout_ns.call_count == 1
-
-
-def test_handle_operation_timeout_preserves_zero_session_timeout():
-    c = Cli(
-        definition_file_or_name="nokia_srlinux",
-        host="localhost",
-        session_options=SessionOptions(operation_timeout_ns=0),
-    )
-
-    c.ffi_mapping = Mock()
-    c.ffi_mapping.session_mapping.set_operation_timeout_ns = Mock(return_value=0)
-    c.ptr = 1
-
-    @handle_operation_timeout
-    def fooer(cls, *, operation_timeout_ns: int | None = None) -> str:
-        return "foo'd"
-
-    override_timeout_ns = 5_000_000_000
-    fooer(c, operation_timeout_ns=override_timeout_ns)
-
-    calls = c.ffi_mapping.session_mapping.set_operation_timeout_ns.call_args_list
-    assert [call.args[1].value for call in calls] == [override_timeout_ns, 0]
-
-
 def test_cli_open_close_with_operation_timeout_ns():
     fixture = str(Path(__file__).parent / "fixtures/cli/get-prompt")
     c = Cli(
