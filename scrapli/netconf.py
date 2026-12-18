@@ -31,6 +31,7 @@ from scrapli.ffi_mapping import LibScrapliMapping
 from scrapli.ffi_options import DriverOptions, DriverOptionsPointer
 from scrapli.ffi_types import (
     Cancel,
+    CapabilitiesCallbackWrapper,
     DriverPointer,
     IntPointer,
     NetconfCapabilitesCallback,
@@ -39,7 +40,6 @@ from scrapli.ffi_types import (
     U64Pointer,
     ZigSlice,
     ZigU64Slice,
-    capabilities_callback_wrapper,
     ffi_logger_callback_wrapper,
     ffi_logger_level,
     to_c_string,
@@ -407,7 +407,9 @@ class Options:
             )
 
         if self.capabilities_callback is not None:
-            self._capabilities_callback = capabilities_callback_wrapper(self.capabilities_callback)
+            self._capabilities_callback = CapabilitiesCallbackWrapper.wrap(
+                self.capabilities_callback
+            )
 
             options.contents.netconf.capabilities_callback = self._capabilities_callback
 

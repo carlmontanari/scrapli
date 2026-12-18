@@ -482,29 +482,52 @@ NetconfCapabilitesCallbackC = CFUNCTYPE(c_void_p, c_size_t, ZigSlicePointer)
 NetconfCapabilitesCallback: TypeAlias = FuncPtr
 
 
-def capabilities_callback_wrapper(
-    cb: Callable[[list[str]], list[str]],
-) -> NetconfCapabilitesCallback:
+class CapabilitiesCallbackWrapper:
     """
-    Closure that accepts a netconf capabilities callback and returns an ffi compatible wrapper
+    Wraps a user netconf capabilities callback so it can be invoked from libscrapli.
+
+    libscrapli reads the returned slice *after* the callback returns, so the instance holds a
+    reference to the most recently returned ZigSlice to ensure it is not gc'd before then.
 
     Args:
-        cb: the capabilities handler to wrap for use in the zig bits
+        cb: the user provided capabilities callback
 
     Returns:
-        NetconfCapabilitesCallback: the capabilities callback
+        None
 
     Raises:
         N/A
 
     """
-    # Keep the most recently returned ZigSlice (and its backing buffer) alive while the
-    # callback wrapper is referenced so GC cannot free it while libscrapli reads the pointer.
-    last_slice: ZigSlice | None = None
 
-    def _cb(_: c_size_t, buf: ZigSlicePointer) -> int:
-        nonlocal last_slice
+    def __init__(self, cb: Callable[[list[str]], list[str]]) -> None:
+        self.cb = cb
+        self.out: ZigSlice | None = None
 
+    def __call__(
+        self,
+        _: c_size_t,
+        buf: ZigSlicePointer,
+    ) -> int:
+        """
+        Invoke the user callback with the server capabilities, return the client capabilities.
+
+        Any exception raised while parsing the server hello or in the user callback is logged and
+        results in an empty slice being returned -- cant yeet an exception outa here otherwise we
+        would send garbage to libscrapli and it would panic.
+
+        Args:
+            _: unused user data, exists to match the cfunctype signature
+            buf: slice holding the server hello/caps xml (this one libscrapli owns)
+
+        Returns:
+            int: the address of the ZigSlice holding the serialized capability elements to
+                include in the client hello
+
+        Raises:
+            N/A
+
+        """
         try:
             v = buf.contents
 
@@ -517,7 +540,7 @@ def capabilities_callback_wrapper(
                 )
             ]
 
-            user_capabilities = cb(caps)
+            user_capabilities = self.cb(caps)
 
             out_elems = []
 
@@ -531,8 +554,23 @@ def capabilities_callback_wrapper(
             logger.exception("exception raised in netconf capabilities callback")
             out_bytes = b""
 
-        last_slice = ZigSlice(content=out_bytes)
+        self.out = ZigSlice(content=out_bytes)
 
-        return addressof(last_slice)
+        return addressof(self.out)
 
-    return NetconfCapabilitesCallbackC(_cb)
+    @classmethod
+    def wrap(cls, cb: Callable[[list[str]], list[str]]) -> NetconfCapabilitesCallback:
+        """
+        Wrap a user netconf capabilities callback, returning an ffi compatible function pointer.
+
+        Args:
+            cb: the capabilities handler to wrap for use in the zig bits
+
+        Returns:
+            NetconfCapabilitesCallback: the ffi compatible capabilities callback
+
+        Raises:
+            N/A
+
+        """
+        return NetconfCapabilitesCallbackC(cls(cb=cb))
