@@ -1,8 +1,9 @@
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
-from scrapli import Cli
+from scrapli import AuthOptions, Cli, LookupKeyValue, SessionOptions, TransportTestOptions
 from scrapli.cli_decorators import handle_operation_timeout, handle_operation_timeout_async
 
 
@@ -86,3 +87,50 @@ async def test_handle_operation_timeout_async_modified():
     await c.fooer(c, operation_timeout_ns=1)
 
     assert c.ffi_mapping.session_mapping.set_operation_timeout_ns.called is True
+
+
+def test_cli_open_close_with_operation_timeout_ns():
+    fixture = str(Path(__file__).parent / "fixtures/cli/get-prompt")
+    c = Cli(
+        definition_file_or_name="arista_eos",
+        host="localhost",
+        auth_options=AuthOptions(
+            username="admin",
+            password="admin",
+            lookups=[LookupKeyValue(key="enable", value="libscrapli")],
+        ),
+        session_options=SessionOptions(read_size=1),
+        transport_options=TransportTestOptions(f=fixture),
+    )
+
+    open_res = c.open(operation_timeout_ns=5_000_000_000)
+    assert open_res.failed is False
+    assert c.ptr is not None
+
+    close_res = c.close(operation_timeout_ns=5_000_000_000)
+    assert close_res.failed is False
+    assert c.ptr is None
+
+
+@pytest.mark.asyncio
+async def test_cli_open_close_async_with_operation_timeout_ns():
+    fixture = str(Path(__file__).parent / "fixtures/cli/get-prompt")
+    c = Cli(
+        definition_file_or_name="arista_eos",
+        host="localhost",
+        auth_options=AuthOptions(
+            username="admin",
+            password="admin",
+            lookups=[LookupKeyValue(key="enable", value="libscrapli")],
+        ),
+        session_options=SessionOptions(read_size=1),
+        transport_options=TransportTestOptions(f=fixture),
+    )
+
+    open_res = await c.open_async(operation_timeout_ns=5_000_000_000)
+    assert open_res.failed is False
+    assert c.ptr is not None
+
+    close_res = await c.close_async(operation_timeout_ns=5_000_000_000)
+    assert close_res.failed is False
+    assert c.ptr is None

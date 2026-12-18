@@ -50,6 +50,7 @@ from scrapli.helper import (
 )
 from scrapli.netconf_decorators import handle_operation_timeout, handle_operation_timeout_async
 from scrapli.netconf_result import Result
+from scrapli.session import DEFAULT_OPERATION_TIMEOUT_NS
 from scrapli.session import Options as SessionOptions
 from scrapli.transport import BinOptions as TransportBinOptions
 from scrapli.transport import Options as TransportOptions
@@ -667,6 +668,23 @@ class Netconf:
         self.poll_fd = 0
         self.ffi_mapping.shared_mapping.free(ptr=ptr)
 
+    def _reset_operation_timeout(self) -> None:
+        # resets the operation timeout to the session options value (or the default); no-op if
+        # the driver is not allocated -- i.e. after a close, or after a failed open freed it
+        if self.ptr is None:
+            return
+
+        operation_timeout_ns = (
+            self.session_options.operation_timeout_ns
+            if self.session_options.operation_timeout_ns is not None
+            else DEFAULT_OPERATION_TIMEOUT_NS
+        )
+
+        self.ffi_mapping.session_mapping.set_operation_timeout_ns(
+            self.ptr,
+            c_uint64(operation_timeout_ns),
+        )
+
     def _get_options(self) -> str:
         """
         Returns the options provided as a json string.
@@ -713,12 +731,7 @@ class Netconf:
 
         return options_slice.contents.get_decoded_contents()
 
-    def _open(
-        self,
-        *,
-        operation_id_ptr: OperationIdPointer,
-        cancel: Cancel,
-    ) -> None:
+    def _open_alloc(self) -> None:
         options_ptr = self.ffi_mapping.shared_mapping.alloc_driver_options()
         options = cast(options_ptr, POINTER(DriverOptions))
 
@@ -739,6 +752,12 @@ class Netconf:
         finally:
             self.ffi_mapping.shared_mapping.free_driver_options(options_ptr=options_ptr)
 
+    def _open(
+        self,
+        *,
+        operation_id_ptr: OperationIdPointer,
+        cancel: Cancel,
+    ) -> None:
         try:
             self.ffi_mapping.netconf_mapping.open(
                 ptr=self._ptr_or_exception(),
@@ -751,6 +770,37 @@ class Netconf:
             raise
 
     @handle_operation_timeout
+    def _open_post_alloc(
+        self,
+        *,
+        operation_timeout_ns: int | None = None,
+        cancel: Cancel,
+    ) -> Result:
+        # only used in the decorator
+        _ = operation_timeout_ns
+
+        operation_id_ptr = OperationIdPointer(c_uint32(0))
+
+        self._open(operation_id_ptr=operation_id_ptr, cancel=cancel)
+
+        return self._get_result(operation_id_ptr=operation_id_ptr, cancel=cancel)
+
+    @handle_operation_timeout_async
+    async def _open_post_alloc_async(
+        self,
+        *,
+        operation_timeout_ns: int | None = None,
+        cancel: Cancel,
+    ) -> Result:
+        # only used in the decorator
+        _ = operation_timeout_ns
+
+        operation_id_ptr = OperationIdPointer(c_uint32(0))
+
+        self._open(operation_id_ptr=operation_id_ptr, cancel=cancel)
+
+        return await self._get_result_async(operation_id_ptr=operation_id_ptr, cancel=cancel)
+
     def open(
         self,
         *,
@@ -774,16 +824,12 @@ class Netconf:
         if cancel is None:
             cancel = Cancel()
 
-        # only used in the decorator
-        _ = operation_timeout_ns
+        # the driver must be allocated before the operation timeout decorator runs, as the
+        # decorator sets the timeout on the (allocated) driver
+        self._open_alloc()
 
-        operation_id_ptr = OperationIdPointer(c_uint32(0))
+        return self._open_post_alloc(operation_timeout_ns=operation_timeout_ns, cancel=cancel)
 
-        self._open(operation_id_ptr=operation_id_ptr, cancel=cancel)
-
-        return self._get_result(operation_id_ptr=operation_id_ptr, cancel=cancel)
-
-    @handle_operation_timeout_async
     async def open_async(
         self,
         *,
@@ -807,14 +853,13 @@ class Netconf:
         if cancel is None:
             cancel = Cancel()
 
-        # only used in the decorator
-        _ = operation_timeout_ns
+        # the driver must be allocated before the operation timeout decorator runs, as the
+        # decorator sets the timeout on the (allocated) driver
+        self._open_alloc()
 
-        operation_id_ptr = OperationIdPointer(c_uint32(0))
-
-        self._open(operation_id_ptr=operation_id_ptr, cancel=cancel)
-
-        return await self._get_result_async(operation_id_ptr=operation_id_ptr, cancel=cancel)
+        return await self._open_post_alloc_async(
+            operation_timeout_ns=operation_timeout_ns, cancel=cancel
+        )
 
     def _close(
         self,

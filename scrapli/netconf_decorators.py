@@ -6,7 +6,6 @@ from functools import update_wrapper
 from typing import TYPE_CHECKING, Concatenate, ParamSpec
 
 from scrapli.netconf_result import Result
-from scrapli.session import DEFAULT_OPERATION_TIMEOUT_NS
 
 if TYPE_CHECKING:
     from scrapli.netconf import Netconf
@@ -68,10 +67,7 @@ def handle_operation_timeout(
         except Exception:
             raise
         finally:
-            inst.ffi_mapping.session_mapping.set_operation_timeout_ns(
-                inst._ptr_or_exception(),
-                c_uint64(inst.session_options.operation_timeout_ns or DEFAULT_OPERATION_TIMEOUT_NS),
-            )
+            inst._reset_operation_timeout()
 
         return res
 
@@ -134,10 +130,7 @@ def handle_operation_timeout_async(
         except Exception:
             raise
         finally:
-            inst.ffi_mapping.session_mapping.set_operation_timeout_ns(
-                inst._ptr_or_exception(),
-                c_uint64(inst.session_options.operation_timeout_ns or DEFAULT_OPERATION_TIMEOUT_NS),
-            )
+            inst._reset_operation_timeout()
 
         return res
 
