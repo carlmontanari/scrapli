@@ -51,6 +51,7 @@ from scrapli.helper import (
     wait_for_available_operation_result,
     wait_for_available_operation_result_async,
 )
+from scrapli.session import DEFAULT_OPERATION_TIMEOUT_NS
 from scrapli.session import Options as SessionOptions
 from scrapli.transport import BinOptions as TransportBinOptions
 from scrapli.transport import Options as TransportOptions
@@ -682,7 +683,8 @@ class Cli:
         *,
         operation_id_ptr: OperationIdPointer,
         cancel: Cancel,
-    ) -> None:
+        operation_timeout_ns: int | None = None,
+    ) -> bool:
         options_ptr = self.ffi_mapping.shared_mapping.alloc_driver_options()
         options = cast(options_ptr, POINTER(DriverOptions))
 
@@ -706,7 +708,18 @@ class Cli:
         finally:
             self.ffi_mapping.shared_mapping.free_driver_options(options_ptr=options_ptr)
 
+        timeout_overridden = False
         try:
+            if (
+                isinstance(operation_timeout_ns, int)
+                and operation_timeout_ns != self.session_options.operation_timeout_ns
+            ):
+                self.ffi_mapping.session_mapping.set_operation_timeout_ns(
+                    self._ptr_or_exception(),
+                    c_uint64(operation_timeout_ns),
+                )
+                timeout_overridden = True
+
             self.ffi_mapping.cli_mapping.open(
                 ptr=self._ptr_or_exception(),
                 operation_id_ptr=operation_id_ptr,
@@ -717,7 +730,8 @@ class Cli:
 
             raise
 
-    @handle_operation_timeout
+        return timeout_overridden
+
     def open(
         self,
         *,
@@ -741,16 +755,28 @@ class Cli:
         if cancel is None:
             cancel = Cancel()
 
-        # only used in the decorator
-        _ = operation_timeout_ns
-
         operation_id_ptr = pointer(c_uint32(0))
 
-        self._open(operation_id_ptr=operation_id_ptr, cancel=cancel)
+        timeout_overridden = self._open(
+            operation_id_ptr=operation_id_ptr,
+            cancel=cancel,
+            operation_timeout_ns=operation_timeout_ns,
+        )
 
-        return self._get_result(operation_id_ptr=operation_id_ptr, cancel=cancel)
+        try:
+            return self._get_result(operation_id_ptr=operation_id_ptr, cancel=cancel)
+        finally:
+            if timeout_overridden and self.ptr is not None:
+                default_timeout_ns = (
+                    self.session_options.operation_timeout_ns
+                    if self.session_options.operation_timeout_ns is not None
+                    else DEFAULT_OPERATION_TIMEOUT_NS
+                )
+                self.ffi_mapping.session_mapping.set_operation_timeout_ns(
+                    self._ptr_or_exception(),
+                    c_uint64(default_timeout_ns),
+                )
 
-    @handle_operation_timeout_async
     async def open_async(
         self,
         *,
@@ -774,14 +800,27 @@ class Cli:
         if cancel is None:
             cancel = Cancel()
 
-        # only used in the decorator
-        _ = operation_timeout_ns
-
         operation_id_ptr = pointer(c_uint32(0))
 
-        self._open(operation_id_ptr=operation_id_ptr, cancel=cancel)
+        timeout_overridden = self._open(
+            operation_id_ptr=operation_id_ptr,
+            cancel=cancel,
+            operation_timeout_ns=operation_timeout_ns,
+        )
 
-        return await self._get_result_async(operation_id_ptr=operation_id_ptr, cancel=cancel)
+        try:
+            return await self._get_result_async(operation_id_ptr=operation_id_ptr, cancel=cancel)
+        finally:
+            if timeout_overridden and self.ptr is not None:
+                default_timeout_ns = (
+                    self.session_options.operation_timeout_ns
+                    if self.session_options.operation_timeout_ns is not None
+                    else DEFAULT_OPERATION_TIMEOUT_NS
+                )
+                self.ffi_mapping.session_mapping.set_operation_timeout_ns(
+                    self._ptr_or_exception(),
+                    c_uint64(default_timeout_ns),
+                )
 
     def _close(
         self,
