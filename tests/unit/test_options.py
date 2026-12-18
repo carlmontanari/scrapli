@@ -120,6 +120,7 @@ def test_transport_ssh2_options(options_assert_result):
         transport_options=TransportSsh2Options(
             known_hosts_path="ssh2/known/hosts/path",
             libssh2_trace=True,
+            keepalive_interval_s=30,
             proxy_jump_host="thisjumpyhost",
             proxy_jump_port=1234,
             proxy_jump_username="jumpuser",
