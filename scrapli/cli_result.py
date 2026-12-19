@@ -215,11 +215,29 @@ class Result:
 
         """
         if self._result is None:
-            self._result = b"\n".join(self._results_bytes).decode(
-                errors=self._results_decode_errors
-            )
+            self._result = self.result_bytes.decode(errors=self._results_decode_errors)
 
         return self._result
+
+    @property
+    def result_bytes(self) -> bytes:
+        """
+        Returns the (not decoded) results joined on newline chars.
+
+        Unlike `result` this never decodes, so it is safe to use when a result may hold a partial
+        multi-byte character -- i.e. when accumulating the results of successive reads.
+
+        Args:
+            N/A
+
+        Returns:
+            bytes: joined results
+
+        Raises:
+            N/A
+
+        """
+        return b"\n".join(self._results_bytes)
 
     @property
     def results(self) -> list[str]:
