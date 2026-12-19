@@ -25,7 +25,7 @@ from scrapli.exceptions import (
     FFIException,
     NoMessagesException,
     NotOpenedException,
-    OperationException,
+    operation_exception,
 )
 from scrapli.ffi_mapping import LibScrapliMapping
 from scrapli.ffi_options import DriverOptions, DriverOptionsPointer
@@ -1016,12 +1016,12 @@ class Netconf:
             last_err_string=last_err_string,
         )
 
-        err_contents = err_slice.contents.get_decoded_contents()
-        if err_contents:
-            if last_err_string:
-                err_contents += f": {last_err_string.contents.get_decoded_contents()}"
-
-            raise OperationException(err_contents)
+        err_name = err_slice.contents.get_decoded_contents()
+        if err_name:
+            raise operation_exception(
+                error_name=err_name,
+                last_error=last_err_string.contents.get_decoded_contents(),
+            )
 
         return Result(
             input_=input_slice.contents.get_decoded_contents(),
@@ -1094,12 +1094,12 @@ class Netconf:
             last_err_string=last_err_string,
         )
 
-        err_contents = err_slice.contents.get_decoded_contents()
-        if err_contents:
-            if last_err_string:
-                err_contents += f": {last_err_string.contents.get_decoded_contents()}"
-
-            raise OperationException(err_contents)
+        err_name = err_slice.contents.get_decoded_contents()
+        if err_name:
+            raise operation_exception(
+                error_name=err_name,
+                last_error=last_err_string.contents.get_decoded_contents(),
+            )
 
         return Result(
             input_=input_slice.contents.get_decoded_contents(),

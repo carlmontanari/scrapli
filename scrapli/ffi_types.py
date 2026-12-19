@@ -38,6 +38,7 @@ from scrapli.exceptions import (
     InvalidArgumentException,
     OperationException,
     OutOfMememoryException,
+    ScrapliException,
     SessionException,
     TimeoutException,
     TransportException,
@@ -162,7 +163,15 @@ class LibScrapliFFIResult(IntEnum):
     OPERATION = 9
     INVALID_ARGUMENT = 10
 
-    def raise_if_error(  # noqa:C901
+    @classmethod
+    def _missing_(cls, value: object) -> "LibScrapliFFIResult":
+        # enum hook (not called anywhere directly) -- Enum calls this when LibScrapliFFIResult(x)
+        # gets a value that isnt a member. a code we dont know about (i.e. a newer libscrapli) is
+        # still an error, so map it to UNKNOWN rather than letting Enum raise a ValueError. just a
+        # weird enum thing i guess with the "sunder" (single under) method...
+        return cls.UNKNOWN
+
+    def raise_if_error(
         self,
         message: str,
     ) -> None:
@@ -176,32 +185,27 @@ class LibScrapliFFIResult(IntEnum):
             N/A
 
         Raises:
-            FFIException: wrapping an exception based on the result.
+            ScrapliException: the libscrapli exception matching the result (i.e. TimeoutException
+                for a timeout result), FFIException if the result is unknown.
 
         """
-        match self:
-            case LibScrapliFFIResult.SUCCESS:
-                return
-            case LibScrapliFFIResult.OUT_OF_MEMORY:
-                raise FFIException(OutOfMememoryException(message))
-            case LibScrapliFFIResult.EOF:
-                raise FFIException(EOFException(message))
-            case LibScrapliFFIResult.CANCELLED:
-                raise FFIException(CancelledException(message))
-            case LibScrapliFFIResult.TIMEOUT:
-                raise FFIException(TimeoutException(message))
-            case LibScrapliFFIResult.DRIVER:
-                raise FFIException(DriverException(message))
-            case LibScrapliFFIResult.SESSION:
-                raise FFIException(SessionException(message))
-            case LibScrapliFFIResult.TRANSPORT:
-                raise FFIException(TransportException(message))
-            case LibScrapliFFIResult.OPERATION:
-                raise FFIException(OperationException(message))
-            case LibScrapliFFIResult.INVALID_ARGUMENT:
-                raise FFIException(InvalidArgumentException(message))
-            case LibScrapliFFIResult.UNKNOWN | _:
-                raise FFIException(message)
+        if self == LibScrapliFFIResult.SUCCESS:
+            return
+
+        raise _FFI_RESULT_EXCEPTIONS.get(self, FFIException)(message)
+
+
+_FFI_RESULT_EXCEPTIONS: dict[LibScrapliFFIResult, type[ScrapliException]] = {
+    LibScrapliFFIResult.OUT_OF_MEMORY: OutOfMememoryException,
+    LibScrapliFFIResult.EOF: EOFException,
+    LibScrapliFFIResult.CANCELLED: CancelledException,
+    LibScrapliFFIResult.TIMEOUT: TimeoutException,
+    LibScrapliFFIResult.DRIVER: DriverException,
+    LibScrapliFFIResult.SESSION: SessionException,
+    LibScrapliFFIResult.TRANSPORT: TransportException,
+    LibScrapliFFIResult.OPERATION: OperationException,
+    LibScrapliFFIResult.INVALID_ARGUMENT: InvalidArgumentException,
+}
 
 
 class ZigU64Slice(Structure):
