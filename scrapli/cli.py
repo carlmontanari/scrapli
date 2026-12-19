@@ -1,6 +1,7 @@
 """scrapli.cli"""
 
 import importlib.resources
+from codecs import getincrementaldecoder
 from collections.abc import Awaitable, Callable
 from ctypes import (
     POINTER,
@@ -59,6 +60,19 @@ from scrapli.transport import TelnetOptions as TransportTelnetOptions
 
 CLI_DEFINITIONS_PATH_OVERRIDE_ENV = "SCRAPLI_DEFINITIONS_PATH"
 CLI_DEFINITIONS_PATH_OVERRIDE = environ.get(CLI_DEFINITIONS_PATH_OVERRIDE_ENV)
+
+
+@dataclass
+class _FetchedOperationResult:
+    inputs: bytes
+    input_lens: list[int]
+    start_time: int
+    splits: list[int]
+    result_raw_journals: bytes
+    result_raw_journal_lens: list[int]
+    results: bytes
+    result_lens: list[int]
+    failed_indicator: str
 
 
 @dataclass
@@ -1020,17 +1034,10 @@ class Cli:
             ptr=self._ptr_or_exception(),
         )
 
-    def _get_result(
+    def _fetch_operation_result(
         self,
         operation_id_ptr: OperationIdPointer,
-        cancel: Cancel,
-    ) -> Result:
-        wait_for_available_operation_result(
-            self.poll_fd,
-            cancel=cancel,
-            operation_id_ptr=operation_id_ptr,
-        )
-
+    ) -> _FetchedOperationResult:
         operation_id_value = c_uint32(operation_id_ptr.contents.value)
 
         operation_count = pointer(c_uint32())
@@ -1092,21 +1099,73 @@ class Cli:
 
             raise OperationException(err_contents)
 
-        return Result(
+        return _FetchedOperationResult(
             inputs=inputs_slice.contents.get_contents(),
             input_lens=inputs_lens_slice.contents.get_contents(),
-            host=self.host,
-            port=self.port,
             start_time=start_time.contents.value,
             splits=splits.contents.get_contents(),
             result_raw_journals=results_raw_slice.contents.get_contents(),
             result_raw_journal_lens=results_raw_lens_slice.contents.get_contents(),
             results=results_slice.contents.get_contents(),
             result_lens=results_lens_slice.contents.get_contents(),
-            results_failed_indicator=results_failed_indicator_slice.contents.get_decoded_contents(),
+            failed_indicator=results_failed_indicator_slice.contents.get_decoded_contents(),
+        )
+
+    def _build_result(self, fetched: _FetchedOperationResult) -> Result:
+        return Result(
+            inputs=fetched.inputs,
+            input_lens=fetched.input_lens,
+            host=self.host,
+            port=self.port,
+            start_time=fetched.start_time,
+            splits=fetched.splits,
+            result_raw_journals=fetched.result_raw_journals,
+            result_raw_journal_lens=fetched.result_raw_journal_lens,
+            results=fetched.results,
+            result_lens=fetched.result_lens,
+            results_failed_indicator=fetched.failed_indicator,
             textfsm_platform=self.ntc_templates_platform,
             genie_platform=self.genie_platform,
             result_decode_errors=self.session_options.result_decode_errors,
+        )
+
+    def _reconstruct_chunk_raw(self, chunk_bytes: bytes, chunk_journal: bytes) -> bytes:
+        if not chunk_journal:
+            return chunk_bytes
+
+        result_slice = pointer(ZigSlice(content=chunk_bytes))
+        journal_slice = pointer(ZigSlice(content=chunk_journal))
+        raw_size = pointer(c_size_t())
+
+        self.ffi_mapping.cli_mapping.get_reconstructed_result_raw_size(
+            result_slice=result_slice,
+            result_raw_journal_slice=journal_slice,
+            raw_size=raw_size,
+        )
+
+        result_raw_slice = pointer(ZigSlice(size=raw_size.contents))
+
+        self.ffi_mapping.cli_mapping.get_reconstructed_result_raw(
+            result_slice=result_slice,
+            result_raw_journal_slice=journal_slice,
+            result_raw_slice=result_raw_slice,
+        )
+
+        return result_raw_slice.contents.get_contents()
+
+    def _get_result(
+        self,
+        operation_id_ptr: OperationIdPointer,
+        cancel: Cancel,
+    ) -> Result:
+        wait_for_available_operation_result(
+            self.poll_fd,
+            cancel=cancel,
+            operation_id_ptr=operation_id_ptr,
+        )
+
+        return self._build_result(
+            fetched=self._fetch_operation_result(operation_id_ptr=operation_id_ptr)
         )
 
     async def _get_result_async(
@@ -1120,84 +1179,44 @@ class Cli:
             operation_id_ptr=operation_id_ptr,
         )
 
-        operation_id_value = c_uint32(operation_id_ptr.contents.value)
-
-        operation_count = pointer(c_uint32())
-        inputs_size = pointer(c_size_t())
-        results_raw_size = pointer(c_size_t())
-        results_size = pointer(c_size_t())
-        results_failed_indicator_size = pointer(c_size_t())
-        err_size = pointer(c_size_t())
-        last_err_str_size = pointer(c_size_t())
-
-        self.ffi_mapping.cli_mapping.fetch_sizes(
-            ptr=self._ptr_or_exception(),
-            operation_id_value=operation_id_value,
-            operation_count=operation_count,
-            inputs_size=inputs_size,
-            results_raw_size=results_raw_size,
-            results_size=results_size,
-            results_failed_indicator_size=results_failed_indicator_size,
-            err_size=err_size,
-            last_err_str_size=last_err_str_size,
+        return self._build_result(
+            fetched=self._fetch_operation_result(operation_id_ptr=operation_id_ptr)
         )
 
-        start_time = pointer(c_uint64())
-        splits = pointer(ZigU64Slice(size=c_uint64(operation_count.contents.value)))
-
-        inputs_slice = pointer(ZigSlice(size=inputs_size.contents))
-        inputs_lens_slice = pointer(ZigU64Slice(size=c_uint64(operation_count.contents.value)))
-        results_raw_slice = pointer(ZigSlice(size=results_raw_size.contents))
-        results_raw_lens_slice = pointer(ZigU64Slice(size=c_uint64(operation_count.contents.value)))
-        results_slice = pointer(ZigSlice(size=results_size.contents))
-        results_lens_slice = pointer(ZigU64Slice(size=c_uint64(operation_count.contents.value)))
-
-        results_failed_indicator_slice = pointer(
-            ZigSlice(size=results_failed_indicator_size.contents)
-        )
-        err_slice = pointer(ZigSlice(size=err_size.contents))
-        last_err_string = pointer(ZigSlice(size=last_err_str_size.contents))
-
-        self.ffi_mapping.cli_mapping.fetch(
-            ptr=self._ptr_or_exception(),
-            operation_id_value=operation_id_value,
-            start_time=start_time,
-            splits=splits,
-            inputs_slice=inputs_slice,
-            inputs_lens_slice=inputs_lens_slice,
-            results_raw_slice=results_raw_slice,
-            results_raw_lens_slice=results_raw_lens_slice,
-            results_slice=results_slice,
-            results_lens_slice=results_lens_slice,
-            results_failed_indicator_slice=results_failed_indicator_slice,
-            err_slice=err_slice,
-            last_err_string=last_err_string,
+    def _get_read_any_chunk(
+        self,
+        operation_id_ptr: OperationIdPointer,
+        cancel: Cancel,
+    ) -> tuple[bytes, bytes]:
+        wait_for_available_operation_result(
+            self.poll_fd,
+            cancel=cancel,
+            operation_id_ptr=operation_id_ptr,
         )
 
-        err_contents = err_slice.contents.get_decoded_contents()
-        if err_contents:
-            if last_err_string:
-                err_contents += f": {last_err_string.contents.get_decoded_contents()}"
+        fetched = self._fetch_operation_result(operation_id_ptr=operation_id_ptr)
 
-            raise OperationException(err_contents)
+        return fetched.results, self._reconstruct_chunk_raw(
+            chunk_bytes=fetched.results,
+            chunk_journal=fetched.result_raw_journals,
+        )
 
-        failed_indicator = results_failed_indicator_slice.contents.get_decoded_contents()
+    async def _get_read_any_chunk_async(
+        self,
+        operation_id_ptr: OperationIdPointer,
+        cancel: Cancel,
+    ) -> tuple[bytes, bytes]:
+        await wait_for_available_operation_result_async(
+            self.poll_fd,
+            cancel=cancel,
+            operation_id_ptr=operation_id_ptr,
+        )
 
-        return Result(
-            inputs=inputs_slice.contents.get_contents(),
-            input_lens=inputs_lens_slice.contents.get_contents(),
-            host=self.host,
-            port=self.port,
-            start_time=start_time.contents.value,
-            splits=splits.contents.get_contents(),
-            result_raw_journals=results_raw_slice.contents.get_contents(),
-            result_raw_journal_lens=results_raw_lens_slice.contents.get_contents(),
-            results=results_slice.contents.get_contents(),
-            result_lens=results_lens_slice.contents.get_contents(),
-            results_failed_indicator=failed_indicator,
-            textfsm_platform=self.ntc_templates_platform,
-            genie_platform=self.genie_platform,
-            result_decode_errors=self.session_options.result_decode_errors,
+        fetched = self._fetch_operation_result(operation_id_ptr=operation_id_ptr)
+
+        return fetched.results, self._reconstruct_chunk_raw(
+            chunk_bytes=fetched.results,
+            chunk_journal=fetched.result_raw_journals,
         )
 
     @handle_operation_timeout
@@ -1971,6 +1990,7 @@ class Cli:
 
         result = ""
         result_raw = b""
+        decoder = getincrementaldecoder("utf-8")(errors=self.session_options.result_decode_errors)
 
         executed_callbacks = set()
 
@@ -1983,10 +2003,12 @@ class Cli:
                 cancel=cancel._to_ffi(),
             )
 
-            intermediate_result = self._get_result(operation_id_ptr=operation_id_ptr, cancel=cancel)
+            chunk_bytes, chunk_raw = self._get_read_any_chunk(
+                operation_id_ptr=operation_id_ptr, cancel=cancel
+            )
 
-            result += intermediate_result.result
-            result_raw += intermediate_result.result_raw
+            result += decoder.decode(chunk_bytes, final=False)
+            result_raw += chunk_raw
 
             for callback in callbacks:
                 if callback.name in executed_callbacks and callback.once:
@@ -2008,14 +2030,17 @@ class Cli:
                 if execute.contents.value is False:
                     continue
 
+                if callback.callback is None:
+                    raise OperationException("callback is None, cannot proceed")
+
+                if callback.completes is True:
+                    result += decoder.decode(b"", final=True)
+
                 executed_callbacks.add(callback.name)
 
                 pos = len(result)
 
-                if callback.callback is None:
-                    raise OperationException("callback is None, cannot proceed")
-                else:
-                    callback.callback(self, result[search_start_idx:], result)
+                callback.callback(self, result[search_start_idx:], result)
 
                 if callback.completes is True:
                     encoded_initial_input = initial_input.encode(encoding="utf-8")
@@ -2087,6 +2112,7 @@ class Cli:
 
         result = ""
         result_raw = b""
+        decoder = getincrementaldecoder("utf-8")(errors=self.session_options.result_decode_errors)
 
         executed_callbacks = set()
 
@@ -2099,12 +2125,12 @@ class Cli:
                 cancel=cancel._to_ffi(),
             )
 
-            intermediate_result = await self._get_result_async(
+            chunk_bytes, chunk_raw = await self._get_read_any_chunk_async(
                 operation_id_ptr=operation_id_ptr, cancel=cancel
             )
 
-            result += intermediate_result.result
-            result_raw += intermediate_result.result_raw
+            result += decoder.decode(chunk_bytes, final=False)
+            result_raw += chunk_raw
 
             for callback in callbacks:
                 if callback.name in executed_callbacks and callback.once:
@@ -2126,14 +2152,17 @@ class Cli:
                 if execute.contents.value is False:
                     continue
 
+                if callback.callback_async is None:
+                    raise OperationException("callback_async is None, cannot proceed")
+
+                if callback.completes is True:
+                    result += decoder.decode(b"", final=True)
+
                 executed_callbacks.add(callback.name)
 
                 pos = len(result)
 
-                if callback.callback_async is None:
-                    raise OperationException("callback_async is None, cannot proceed")
-                else:
-                    await callback.callback_async(self, result[search_start_idx:], result)
+                await callback.callback_async(self, result[search_start_idx:], result)
 
                 if callback.completes is True:
                     encoded_initial_input = initial_input.encode(encoding="utf-8")

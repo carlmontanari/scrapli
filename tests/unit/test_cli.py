@@ -2,7 +2,9 @@ from time import sleep
 
 import pytest
 
+from scrapli import AuthOptions, LookupKeyValue, SessionOptions, TransportTestOptions
 from scrapli.cli import Cli, InputHandling, ReadCallback
+from scrapli.cli_result import DecodeErrorHandling
 
 READ_ARGNAMES = (
     "size",
@@ -499,3 +501,289 @@ async def test_read_with_callbacks_async(initial_input, callbacks, cli, cli_asse
         )
 
         cli_assert_result(actual=actual)
+
+
+_UTF8_FIXTURE_HEADER = (
+    b"Warning: Permanently added '[localhost]:22022' (ED25519) to the list of known hosts.\n"
+    b"\r(admin@localhost) Password: \n"
+    b"Last login: Mon Dec  1 00:42:46 2025 from 172.31.254.64\n"
+    b"eos1>\neos1>\neos1>enable\nPassword: \neos1#term width 32767\nWidth set to 32767 columns.\n"
+    b"eos1#term len 0\nPagination disabled.\n"
+    b"eos1#show desc\r\n"
+)
+
+
+def _make_test_cli(
+    tmp_path,
+    payload: bytes,
+    decode_errors: DecodeErrorHandling = "strict",
+) -> Cli:
+    fixture = tmp_path / "fixture.bin"
+    fixture.write_bytes(_UTF8_FIXTURE_HEADER + payload)
+
+    return Cli(
+        definition_file_or_name="arista_eos",
+        host="localhost",
+        auth_options=AuthOptions(
+            username="admin",
+            password="admin",
+            lookups=[LookupKeyValue(key="enable", value="libscrapli")],
+        ),
+        session_options=SessionOptions(
+            read_size=1,
+            operation_timeout_s=3,
+            result_decode_errors=decode_errors,
+        ),
+        transport_options=TransportTestOptions(f=str(fixture)),
+    )
+
+
+@pytest.mark.parametrize("decode_errors", ["strict", "replace", "ignore"])
+def test_read_with_callbacks_utf8_split_chunks(tmp_path, decode_errors):
+    payload_text = "Description: café € 🚀\r\neos1#"
+    payload_bytes = payload_text.encode("utf-8")
+    seen: list[str] = []
+
+    def done_cb(_c: Cli, _s: str, full: str) -> None:
+        seen.append(full)
+
+    with _make_test_cli(tmp_path, payload_bytes, decode_errors=decode_errors) as c:
+        actual = c.read_with_callbacks(
+            initial_input="show desc",
+            callbacks=[
+                ReadCallback(
+                    name="done",
+                    contains="eos1#",
+                    callback=done_cb,
+                    completes=True,
+                )
+            ],
+        )
+
+    assert actual.result == f"show desc\r\n{payload_text}"
+    assert seen == [actual.result]
+    assert payload_bytes in actual.result_raw
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decode_errors", ["strict", "replace", "ignore"])
+async def test_read_with_callbacks_async_utf8_split_chunks(tmp_path, decode_errors):
+    payload_text = "Description: café € 🚀\r\neos1#"
+    payload_bytes = payload_text.encode("utf-8")
+    seen: list[str] = []
+
+    async def done_cb(_c: Cli, _s: str, full: str) -> None:
+        seen.append(full)
+
+    async with _make_test_cli(tmp_path, payload_bytes, decode_errors=decode_errors) as c:
+        actual = await c.read_with_callbacks_async(
+            initial_input="show desc",
+            callbacks=[
+                ReadCallback(
+                    name="done",
+                    contains="eos1#",
+                    callback_async=done_cb,
+                    completes=True,
+                )
+            ],
+        )
+
+    assert actual.result == f"show desc\r\n{payload_text}"
+    assert seen == [actual.result]
+    assert payload_bytes in actual.result_raw
+
+
+@pytest.mark.parametrize(
+    ("decode_errors", "expected_snippet"),
+    [
+        ("strict", None),
+        ("replace", "bad\ufffddata\r\neos1#"),
+        ("ignore", "baddata\r\neos1#"),
+    ],
+)
+def test_read_with_callbacks_invalid_utf8(tmp_path, decode_errors, expected_snippet):
+    payload_bytes = b"bad\xffdata\r\neos1#"
+
+    with _make_test_cli(tmp_path, payload_bytes, decode_errors=decode_errors) as c:
+        if decode_errors == "strict":
+            with pytest.raises(UnicodeDecodeError):
+                c.read_with_callbacks(
+                    initial_input="show desc",
+                    callbacks=[
+                        ReadCallback(
+                            name="done",
+                            contains="eos1#",
+                            callback=lambda _c, _s, _f: None,
+                            completes=True,
+                        )
+                    ],
+                )
+        else:
+            actual = c.read_with_callbacks(
+                initial_input="show desc",
+                callbacks=[
+                    ReadCallback(
+                        name="done",
+                        contains="eos1#",
+                        callback=lambda _c, _s, _f: None,
+                        completes=True,
+                    )
+                ],
+            )
+            assert actual.result == f"show desc\r\n{expected_snippet}"
+            assert payload_bytes in actual.result_raw
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("decode_errors", "expected_snippet"),
+    [
+        ("strict", None),
+        ("replace", "bad\ufffddata\r\neos1#"),
+        ("ignore", "baddata\r\neos1#"),
+    ],
+)
+async def test_read_with_callbacks_async_invalid_utf8(tmp_path, decode_errors, expected_snippet):
+    payload_bytes = b"bad\xffdata\r\neos1#"
+
+    async def done_cb(_c: Cli, _s: str, _f: str) -> None:
+        return None
+
+    async with _make_test_cli(tmp_path, payload_bytes, decode_errors=decode_errors) as c:
+        if decode_errors == "strict":
+            with pytest.raises(UnicodeDecodeError):
+                await c.read_with_callbacks_async(
+                    initial_input="show desc",
+                    callbacks=[
+                        ReadCallback(
+                            name="done",
+                            contains="eos1#",
+                            callback_async=done_cb,
+                            completes=True,
+                        )
+                    ],
+                )
+        else:
+            actual = await c.read_with_callbacks_async(
+                initial_input="show desc",
+                callbacks=[
+                    ReadCallback(
+                        name="done",
+                        contains="eos1#",
+                        callback_async=done_cb,
+                        completes=True,
+                    )
+                ],
+            )
+            assert actual.result == f"show desc\r\n{expected_snippet}"
+            assert payload_bytes in actual.result_raw
+
+
+@pytest.mark.parametrize(
+    ("decode_errors", "expected_tail"),
+    [
+        ("strict", None),
+        ("replace", "eos1#\ufffd"),
+        ("ignore", "eos1#"),
+    ],
+)
+def test_read_with_callbacks_flushes_trailing_incomplete_utf8(
+    tmp_path, monkeypatch, decode_errors, expected_tail
+):
+    with _make_test_cli(tmp_path, b"eos1#", decode_errors=decode_errors) as c:
+        orig_get_chunk = c._get_read_any_chunk
+
+        def wrapped_get_chunk(operation_id_ptr, cancel):
+            chunk_bytes, chunk_raw = orig_get_chunk(
+                operation_id_ptr=operation_id_ptr, cancel=cancel
+            )
+            if chunk_bytes == b"#":
+                return b"#\xc3", chunk_raw + b"\xc3"
+            return chunk_bytes, chunk_raw
+
+        monkeypatch.setattr(c, "_get_read_any_chunk", wrapped_get_chunk)
+
+        if decode_errors == "strict":
+            with pytest.raises(UnicodeDecodeError):
+                c.read_with_callbacks(
+                    initial_input="show desc",
+                    callbacks=[
+                        ReadCallback(
+                            name="done",
+                            contains="eos1#",
+                            callback=lambda _c, _s, _f: None,
+                            completes=True,
+                        )
+                    ],
+                )
+        else:
+            actual = c.read_with_callbacks(
+                initial_input="show desc",
+                callbacks=[
+                    ReadCallback(
+                        name="done",
+                        contains="eos1#",
+                        callback=lambda _c, _s, _f: None,
+                        completes=True,
+                    )
+                ],
+            )
+            assert actual.result.endswith(expected_tail)
+            assert actual.result_raw.endswith(b"eos1#\xc3")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("decode_errors", "expected_tail"),
+    [
+        ("strict", None),
+        ("replace", "eos1#\ufffd"),
+        ("ignore", "eos1#"),
+    ],
+)
+async def test_read_with_callbacks_async_flushes_trailing_incomplete_utf8(
+    tmp_path, monkeypatch, decode_errors, expected_tail
+):
+    async def done_cb(_c: Cli, _s: str, _f: str) -> None:
+        return None
+
+    async with _make_test_cli(tmp_path, b"eos1#", decode_errors=decode_errors) as c:
+        orig_get_chunk = c._get_read_any_chunk_async
+
+        async def wrapped_get_chunk(operation_id_ptr, cancel):
+            chunk_bytes, chunk_raw = await orig_get_chunk(
+                operation_id_ptr=operation_id_ptr, cancel=cancel
+            )
+            if chunk_bytes == b"#":
+                return b"#\xc3", chunk_raw + b"\xc3"
+            return chunk_bytes, chunk_raw
+
+        monkeypatch.setattr(c, "_get_read_any_chunk_async", wrapped_get_chunk)
+
+        if decode_errors == "strict":
+            with pytest.raises(UnicodeDecodeError):
+                await c.read_with_callbacks_async(
+                    initial_input="show desc",
+                    callbacks=[
+                        ReadCallback(
+                            name="done",
+                            contains="eos1#",
+                            callback_async=done_cb,
+                            completes=True,
+                        )
+                    ],
+                )
+        else:
+            actual = await c.read_with_callbacks_async(
+                initial_input="show desc",
+                callbacks=[
+                    ReadCallback(
+                        name="done",
+                        contains="eos1#",
+                        callback_async=done_cb,
+                        completes=True,
+                    )
+                ],
+            )
+            assert actual.result.endswith(expected_tail)
+            assert actual.result_raw.endswith(b"eos1#\xc3")
