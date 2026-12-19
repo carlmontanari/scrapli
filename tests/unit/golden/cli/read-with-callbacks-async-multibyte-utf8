@@ -1,0 +1,5 @@
+show interfaces description
+Interface                      Status         Protocol           Description
+Et1                            up             up                 café € 🚀
+Ma0                            up             up                 
+eos1#
