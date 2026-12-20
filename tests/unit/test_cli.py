@@ -432,8 +432,22 @@ READ_WITH_CALLBACKS_ARGVALUES = (
             ),
         ],
     ),
+    (
+        "show interfaces description",
+        [
+            ReadCallback(
+                name="cb2",
+                contains="eos1#",
+                callback=cb2,
+                completes=True,
+            ),
+        ],
+    ),
 )
-READ_WITH_CALLBACKS_IDS = ("simple",)
+READ_WITH_CALLBACKS_IDS = (
+    "simple",
+    "multibyte-utf8",
+)
 
 
 @pytest.mark.parametrize(
@@ -481,8 +495,22 @@ ASYNC_READ_WITH_CALLBACKS_ARGVALUES = (
             ),
         ],
     ),
+    (
+        "show interfaces description",
+        [
+            ReadCallback(
+                name="cb2",
+                contains="eos1#",
+                callback_async=a_cb2,
+                completes=True,
+            ),
+        ],
+    ),
 )
-ASYNC_READ_WITH_CALLBACKS_IDS = ("simple",)
+ASYNC_READ_WITH_CALLBACKS_IDS = (
+    "simple",
+    "multibyte-utf8",
+)
 
 
 @pytest.mark.asyncio

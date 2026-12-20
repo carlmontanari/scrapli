@@ -79,9 +79,10 @@ class Result:
         self.inputs = [i.decode() for i in _split_packed(inputs, input_lens)]
         self.start_time = start_time
         self.splits = splits
-        self.results = [
-            r.decode(errors=result_decode_errors) for r in _split_packed(results, result_lens)
-        ]
+
+        self._results_decode_errors = result_decode_errors
+        self._results_bytes = _split_packed(results, result_lens)
+
         self.results_failed_indicator = results_failed_indicator
         self.textfsm_platform = textfsm_platform
         self.genie_platform = genie_platform
@@ -91,6 +92,10 @@ class Result:
         # (result, journal) pair on demand
         self._result_raw_journals = _split_packed(result_raw_journals, result_raw_journal_lens)
         self._results_raw: list[bytes] | None = None
+
+        # cached for properties
+        self._result: str | None = None
+        self._results: list[str] | None = None
 
     def __repr__(self) -> str:
         """
@@ -209,7 +214,52 @@ class Result:
             N/A
 
         """
-        return "\n".join(self.results)
+        if self._result is None:
+            self._result = self.result_bytes.decode(errors=self._results_decode_errors)
+
+        return self._result
+
+    @property
+    def result_bytes(self) -> bytes:
+        """
+        Returns the (not decoded) results joined on newline chars.
+
+        Unlike `result` this never decodes, so it is safe to use when a result may hold a partial
+        multi-byte character -- i.e. when accumulating the results of successive reads.
+
+        Args:
+            N/A
+
+        Returns:
+            bytes: joined results
+
+        Raises:
+            N/A
+
+        """
+        return b"\n".join(self._results_bytes)
+
+    @property
+    def results(self) -> list[str]:
+        """
+        Returns the results as a list of individual results constituting the Result object.
+
+        Args:
+            N/A
+
+        Returns:
+            str: list of results
+
+        Raises:
+            N/A
+
+        """
+        if self._results is None:
+            self._results = [
+                r.decode(errors=self._results_decode_errors) for r in self._results_bytes
+            ]
+
+        return self._results
 
     @property
     def results_raw(self) -> list[bytes]:
@@ -231,7 +281,8 @@ class Result:
         """
         if self._results_raw is None:
             self._results_raw = [
-                self._reconstruct_result_raw(index=index) for index in range(len(self.results))
+                self._reconstruct_result_raw(index=index)
+                for index in range(len(self._results_bytes))
             ]
 
         return self._results_raw
@@ -253,7 +304,7 @@ class Result:
         # deferred to avoid circular imports (and to only pay for it when raw is fetched)
         from scrapli.ffi_mapping import LibScrapliMapping  # noqa: PLC0415
 
-        result = self.results[index].encode()
+        result = self._results_bytes[index]
         journal = self._result_raw_journals[index]
 
         if not journal:

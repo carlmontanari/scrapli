@@ -1,6 +1,7 @@
 """scrapli.cli"""
 
 import importlib.resources
+from codecs import getincrementaldecoder
 from collections.abc import Awaitable, Callable
 from ctypes import (
     POINTER,
@@ -1973,6 +1974,9 @@ class Cli:
         result = ""
         result_raw = b""
 
+        # reads can split a multi-byte char, so decode incrementally across the intermediate reads
+        decoder = getincrementaldecoder("utf-8")(errors=self.session_options.result_decode_errors)
+
         executed_callbacks = set()
 
         while True:
@@ -1986,7 +1990,7 @@ class Cli:
 
             intermediate_result = self._get_result(operation_id_ptr=operation_id_ptr, cancel=cancel)
 
-            result += intermediate_result.result
+            result += decoder.decode(intermediate_result.result_bytes)
             result_raw += intermediate_result.result_raw
 
             for callback in callbacks:
@@ -2089,6 +2093,9 @@ class Cli:
         result = ""
         result_raw = b""
 
+        # reads can split a multi-byte char, so decode incrementally across the intermediate reads
+        decoder = getincrementaldecoder("utf-8")(errors=self.session_options.result_decode_errors)
+
         executed_callbacks = set()
 
         while True:
@@ -2104,7 +2111,7 @@ class Cli:
                 operation_id_ptr=operation_id_ptr, cancel=cancel
             )
 
-            result += intermediate_result.result
+            result += decoder.decode(intermediate_result.result_bytes)
             result_raw += intermediate_result.result_raw
 
             for callback in callbacks:
