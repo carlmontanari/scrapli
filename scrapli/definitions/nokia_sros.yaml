@@ -23,7 +23,7 @@ on_open_instructions:
   - enter_mode:
       requested_mode: 'exec'
   - send_input:
-      input: 'environment no more'
+      input: 'environment more false'
 on_close_instructions:
   - enter_mode:
       requested_mode: 'exec'
