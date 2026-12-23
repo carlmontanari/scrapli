@@ -6,7 +6,12 @@ from dataclasses import dataclass, field
 
 from scrapli.cli_result import DecodeErrorHandling
 from scrapli.ffi_options import DriverOptionsPointer
-from scrapli.ffi_types import RecorderCallback, recorder_callback_wrapper, to_c_string
+from scrapli.ffi_types import (
+    RecorderCallback,
+    c_string_len,
+    recorder_callback_wrapper,
+    to_c_string,
+)
 from scrapli.helper import second_to_nano
 
 DEFAULT_OPERATION_TIMEOUT_NS = 10_000_000_000
@@ -85,7 +90,7 @@ class Options:
             self._return_char = to_c_string(self.return_char)
 
             options.contents.session.return_char = self._return_char
-            options.contents.session.return_char_len = c_size_t(len(self.return_char))
+            options.contents.session.return_char_len = c_size_t(c_string_len(self.return_char))
 
         if self.operation_timeout_ns is not None:
             options.contents.session.operation_timeout_ns = pointer(
@@ -109,7 +114,9 @@ class Options:
             self._recorder_path = to_c_string(self.recorder_path)
 
             options.contents.session.record_destination = self._recorder_path
-            options.contents.session.record_destination_len = c_size_t(len(self.recorder_path))
+            options.contents.session.record_destination_len = c_size_t(
+                c_string_len(self.recorder_path)
+            )
         elif self.recorder_callback is not None:
             self._recorder_callback = recorder_callback_wrapper(self.recorder_callback)
 

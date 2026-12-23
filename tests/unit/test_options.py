@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from scrapli import (
@@ -34,6 +35,25 @@ def test_auth_options(options_assert_result):
     actual = c._get_options()
 
     options_assert_result(actual=actual, f=f"{Path(__file__).parent}/golden/options/auth.json")
+
+
+def test_options_non_ascii():
+    c = Cli(
+        host="1.2.3.4",
+        auth_options=AuthOptions(
+            username="jürgen",
+            password_pattern="contraseña:",
+        ),
+        transport_options=TransportBinOptions(
+            known_hosts_path="/home/jürgen/.ssh/known_hosts",
+        ),
+    )
+
+    actual = json.loads(c._get_options())
+
+    assert actual["auth"]["username"] == "jürgen"
+    assert actual["auth"]["password_pattern"] == "contraseña:"
+    assert actual["transportBin"]["known_hosts_path"] == "/home/jürgen/.ssh/known_hosts"
 
 
 def test_cli_options(options_assert_result):

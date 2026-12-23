@@ -4,7 +4,7 @@ from ctypes import Array, c_bool, c_char_p, c_size_t, c_uint16, pointer
 from dataclasses import dataclass, field
 
 from scrapli.ffi_options import DriverOptionsPointer
-from scrapli.ffi_types import to_c_string
+from scrapli.ffi_types import c_string_len, to_c_string
 
 
 @dataclass
@@ -130,33 +130,37 @@ class Options:
             self._username = to_c_string(self.username)
 
             options.contents.auth.username = self._username
-            options.contents.auth.username_len = c_size_t(len(self.username))
+            options.contents.auth.username_len = c_size_t(c_string_len(self.username))
 
         if self.password is not None:
             self._password = to_c_string(self.password)
 
             options.contents.auth.password = self._password
-            options.contents.auth.password_len = c_size_t(len(self.password))
+            options.contents.auth.password_len = c_size_t(c_string_len(self.password))
 
         if self.private_key_path is not None:
             self._private_key_path = to_c_string(self.private_key_path)
 
             options.contents.auth.private_key_path = self._private_key_path
-            options.contents.auth.private_key_path_len = c_size_t(len(self.private_key_path))
+            options.contents.auth.private_key_path_len = c_size_t(
+                c_string_len(self.private_key_path)
+            )
 
         if self.private_key_passphrase is not None:
             self._private_key_passphrase = to_c_string(self.private_key_passphrase)
 
             options.contents.auth.private_key_passphrase = self._private_key_passphrase
             options.contents.auth.private_key_passphrase_len = c_size_t(
-                len(self.private_key_passphrase)
+                c_string_len(self.private_key_passphrase)
             )
 
         if self.private_key_content is not None:
             self._private_key_content = to_c_string(self.private_key_content)
 
             options.contents.auth.private_key_content = self._private_key_content
-            options.contents.auth.private_key_content_len = c_size_t(len(self.private_key_content))
+            options.contents.auth.private_key_content_len = c_size_t(
+                c_string_len(self.private_key_content)
+            )
 
         if self.certificate_path is not None:
             certificate_path = self.certificate_path.encode(encoding="utf-8")
@@ -184,10 +188,10 @@ class Options:
                 k, v = lookup._get_c_strings()
 
                 self._lookup_map_keys[i] = k
-                self._lookup_map_key_lens[i] = c_uint16(len(lookup.key))
+                self._lookup_map_key_lens[i] = c_uint16(c_string_len(lookup.key))
 
                 self._lookup_map_vals[i] = v
-                self._lookup_map_val_lens[i] = c_uint16(len(lookup.value))
+                self._lookup_map_val_lens[i] = c_uint16(c_string_len(lookup.value))
 
             options.contents.auth.lookups.keys = self._lookup_map_keys
             options.contents.auth.lookups.key_lens = self._lookup_map_key_lens
@@ -211,13 +215,17 @@ class Options:
             self._username_pattern = to_c_string(self.username_pattern)
 
             options.contents.auth.username_pattern = self._username_pattern
-            options.contents.auth.username_pattern_len = c_size_t(len(self.username_pattern))
+            options.contents.auth.username_pattern_len = c_size_t(
+                c_string_len(self.username_pattern)
+            )
 
         if self.password_pattern is not None:
             self._password_pattern = to_c_string(self.password_pattern)
 
             options.contents.auth.password_pattern = self._password_pattern
-            options.contents.auth.password_pattern_len = c_size_t(len(self.password_pattern))
+            options.contents.auth.password_pattern_len = c_size_t(
+                c_string_len(self.password_pattern)
+            )
 
         if self.private_key_passphrase_pattern is not None:
             self._private_key_passphrase_pattern = to_c_string(self.private_key_passphrase_pattern)
@@ -226,7 +234,7 @@ class Options:
                 self._private_key_passphrase_pattern
             )
             options.contents.auth.private_key_passphrase_pattern_len = c_size_t(
-                len(self.private_key_passphrase_pattern)
+                c_string_len(self.private_key_passphrase_pattern)
             )
 
     def __repr__(self) -> str:

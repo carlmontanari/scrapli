@@ -375,6 +375,26 @@ def to_c_string(s: str | bytes) -> c_char_p:
     return c_char_p(s)
 
 
+def c_string_len(s: str | bytes) -> int:
+    """
+    Returns the length in bytes of the c string that `to_c_string` creates for the given string.
+
+    Args:
+        s: the string-like thing to get the length of
+
+    Returns:
+        int: the length in bytes, which is not the number of characters for non-ascii strings
+
+    Raises:
+        N/A
+
+    """
+    if isinstance(s, str):
+        return len(s.encode(encoding="utf-8"))
+
+    return len(s)
+
+
 LoggerCallbackC = CFUNCTYPE(c_void_p, c_size_t, c_uint8, ZigSlicePointer)
 LoggerCallback: TypeAlias = FuncPtr
 

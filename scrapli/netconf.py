@@ -40,6 +40,7 @@ from scrapli.ffi_types import (
     U64Pointer,
     ZigSlice,
     ZigU64Slice,
+    c_string_len,
     ffi_logger_callback_wrapper,
     ffi_logger_level,
     to_c_string,
@@ -394,13 +395,15 @@ class Options:
             self._error_tag = to_c_string(self.error_tag)
 
             options.contents.netconf.error_tag = self._error_tag
-            options.contents.netconf.error_tag_len = c_size_t(len(self.error_tag))
+            options.contents.netconf.error_tag_len = c_size_t(c_string_len(self.error_tag))
 
         if self.preferred_version is not None:
             self._preferred_version = to_c_string(self.preferred_version)
 
             options.contents.netconf.preferred_version = self._preferred_version
-            options.contents.netconf.preferred_version_len = c_size_t(len(self.preferred_version))
+            options.contents.netconf.preferred_version_len = c_size_t(
+                c_string_len(self.preferred_version)
+            )
 
         if self.message_poll_interval_ns is not None:
             options.contents.netconf.message_poll_interval = pointer(
