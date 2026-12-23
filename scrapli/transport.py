@@ -1,7 +1,7 @@
 """scrapli.transport"""
 
 from abc import ABC, abstractmethod
-from ctypes import c_bool, c_char_p, c_size_t, c_uint8, c_uint16, pointer
+from ctypes import c_bool, c_char_p, c_size_t, c_uint8, c_uint16, c_uint32, pointer
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -220,6 +220,10 @@ class Ssh2Options(Options):
     Args:
         known_hosts_path: path to known hosts file
         libssh2_trace: enable libssh2 tracing
+        keepalive_interval_s: seconds between ssh keepalives on the connection to `host` (with
+            proxy jump: the jump host), sent while the connection is otherwise silent so that
+            middleboxes with an idle timeout (nat, firewalls, proxies) do not drop it; 0 or unset
+            disables keepalives
         proxy_jump_host: the end target host to proxy jump to
         proxy_jump_port: port of the end target host to proxy jump to
         proxy_jump_username: username for auth to end proxy jump host
@@ -238,6 +242,7 @@ class Ssh2Options(Options):
 
     known_hosts_path: str | None = None
     libssh2_trace: bool | None = None
+    keepalive_interval_s: int | None = None
 
     proxy_jump_host: str | None = None
     proxy_jump_port: int | None = None
@@ -283,19 +288,39 @@ class Ssh2Options(Options):
         if self.libssh2_trace is not None:
             options.contents.transport.ssh2.libssh2trace = pointer(c_bool(self.libssh2_trace))
 
-        if self.proxy_jump_host is not None:
-            self._proxy_jump_host = to_c_string(self.proxy_jump_host)
-
-            options.contents.transport.ssh2.proxy_jump_host = self._proxy_jump_host
-            options.contents.transport.ssh2.proxy_jump_host_len = c_size_t(
-                len(self.proxy_jump_host)
+        if self.keepalive_interval_s is not None:
+            options.contents.transport.ssh2.keepalive_interval_s = pointer(
+                c_uint32(self.keepalive_interval_s)
             )
-        else:
-            # if the proxy jump host is None no reason to check anything else, also the host
-            # *must* be applied first since we will check .? on the proxy jump object in the
-            # ffi option apply in zig, so we will crash if the host isnt set and something else
-            # is attempted to be set!
+
+        if self.proxy_jump_host is not None:
+            self._apply_proxy_jump(options=options)
+
+    def _apply_proxy_jump(self, *, options: DriverOptionsPointer) -> None:
+        """
+        Applies the proxy jump options to the given options struct.
+
+        Only called when proxy_jump_host is set: the host *must* be applied first since we will
+        check .? on the proxy jump object in the ffi option apply in zig, so we will crash if the
+        host isnt set and something else is attempted to be set!
+
+        Args:
+            options: the options struct to write set options to
+
+        Returns:
+            None
+
+        Raises:
+            N/A
+
+        """
+        if self.proxy_jump_host is None:
             return
+
+        self._proxy_jump_host = to_c_string(self.proxy_jump_host)
+
+        options.contents.transport.ssh2.proxy_jump_host = self._proxy_jump_host
+        options.contents.transport.ssh2.proxy_jump_host_len = c_size_t(len(self.proxy_jump_host))
 
         if self.proxy_jump_port is not None:
             options.contents.transport.ssh2.proxy_jump_port = pointer(

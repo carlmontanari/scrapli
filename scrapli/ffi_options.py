@@ -12,6 +12,7 @@ from scrapli.ffi_types import (
     RecorderCallbackC,
     StringPointer,
     U16Pointer,
+    U32Pointer,
     U64Pointer,
 )
 
@@ -213,6 +214,7 @@ class TransportSSH2(Structure):
         ("known_hosts_path", c_char_p),
         ("known_hosts_path_len", c_size_t),
         ("libssh2trace", BoolPointer),
+        ("keepalive_interval_s", U32Pointer),
         ("proxy_jump_host", c_char_p),
         ("proxy_jump_host_len", c_size_t),
         ("proxy_jump_port", U16Pointer),

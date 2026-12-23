@@ -53,6 +53,7 @@
   "transportSSH2": {
     "known_hosts_path": "",
     "libssh2trace": null,
+    "keepalive_interval_s": null,
     "proxy_jump_host": "",
     "proxy_jump_port": null,
     "proxy_jump_username": "",
