@@ -1,12 +1,17 @@
 """scrapli.session"""
 
 from collections.abc import Callable
-from ctypes import c_char_p, c_size_t, c_uint64, pointer
+from ctypes import c_size_t, c_uint64, pointer
 from dataclasses import dataclass, field
 
 from scrapli.cli_result import DecodeErrorHandling
 from scrapli.ffi_options import DriverOptionsPointer
-from scrapli.ffi_types import RecorderCallback, recorder_callback_wrapper, to_c_string
+from scrapli.ffi_types import (
+    CStringWithLen,
+    RecorderCallback,
+    recorder_callback_wrapper,
+    to_c_string_with_len,
+)
 from scrapli.helper import second_to_nano
 
 DEFAULT_OPERATION_TIMEOUT_NS = 10_000_000_000
@@ -47,8 +52,8 @@ class Options:
     recorder_callback: Callable[[str], None] | None = None
     result_decode_errors: DecodeErrorHandling = "strict"
 
-    _return_char: c_char_p | None = field(init=False, default=None, repr=False)
-    _recorder_path: c_char_p | None = field(init=False, default=None, repr=False)
+    _return_char: CStringWithLen | None = field(init=False, default=None, repr=False)
+    _recorder_path: CStringWithLen | None = field(init=False, default=None, repr=False)
     _recorder_callback: RecorderCallback | None = field(init=False, default=None, repr=False)
 
     def __post_init__(self) -> None:
@@ -82,10 +87,10 @@ class Options:
             options.contents.session.read_max_delay_ns = pointer(c_uint64(self.read_max_delay_ns))
 
         if self.return_char is not None:
-            self._return_char = to_c_string(self.return_char)
+            self._return_char = to_c_string_with_len(self.return_char)
 
-            options.contents.session.return_char = self._return_char
-            options.contents.session.return_char_len = c_size_t(len(self.return_char))
+            options.contents.session.return_char = self._return_char.ptr
+            options.contents.session.return_char_len = c_size_t(self._return_char.len)
 
         if self.operation_timeout_ns is not None:
             options.contents.session.operation_timeout_ns = pointer(
@@ -106,10 +111,10 @@ class Options:
             options.contents.session.scratch_retain_max = pointer(c_uint64(self.scratch_retain_max))
 
         if self.recorder_path is not None:
-            self._recorder_path = to_c_string(self.recorder_path)
+            self._recorder_path = to_c_string_with_len(self.recorder_path)
 
-            options.contents.session.record_destination = self._recorder_path
-            options.contents.session.record_destination_len = c_size_t(len(self.recorder_path))
+            options.contents.session.record_destination = self._recorder_path.ptr
+            options.contents.session.record_destination_len = c_size_t(self._recorder_path.len)
         elif self.recorder_callback is not None:
             self._recorder_callback = recorder_callback_wrapper(self.recorder_callback)
 

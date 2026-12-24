@@ -26,6 +26,7 @@ from ctypes import (
     pointer,
     string_at,
 )
+from dataclasses import dataclass
 from enum import IntEnum
 from logging import CRITICAL, DEBUG, FATAL, INFO, NOTSET, WARN, Logger, getLogger
 from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias
@@ -373,6 +374,50 @@ def to_c_string(s: str | bytes) -> c_char_p:
         return c_char_p(s.encode(encoding="utf-8"))
 
     return c_char_p(s)
+
+
+@dataclass(frozen=True)
+class CStringWithLen:
+    """
+    A c string and its length in *bytes* (not characters), for libscrapli ptr + len fields.
+
+    Args:
+        ptr: the c string
+        len: the length of the c string in bytes
+
+    Returns:
+        None
+
+    Raises:
+        N/A
+
+    """
+
+    ptr: c_char_p
+    len: int
+
+
+def to_c_string_with_len(s: str | bytes) -> CStringWithLen:
+    """
+    Accepts a string and converts it to a c_char_p along with its length in bytes.
+
+    Use this (rather than to_c_string) for anything handed to libscrapli as a pointer plus a length
+    (basically that means for options) -- libscrapli slices exactly that many bytes, so the length
+    must be the encoded length, not the number of characters. See #448.
+
+    Args:
+        s: the string-like thing to convert
+
+    Returns:
+        CStringWithLen: the converted string and its length in bytes
+
+    Raises:
+        N/A
+
+    """
+    b = s.encode(encoding="utf-8") if isinstance(s, str) else s
+
+    return CStringWithLen(ptr=c_char_p(b), len=len(b))
 
 
 LoggerCallbackC = CFUNCTYPE(c_void_p, c_size_t, c_uint8, ZigSlicePointer)
