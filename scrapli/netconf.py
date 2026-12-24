@@ -4,7 +4,6 @@ from collections.abc import Callable
 from ctypes import (
     POINTER,
     c_bool,
-    c_char_p,
     c_int,
     c_size_t,
     c_uint8,
@@ -32,6 +31,7 @@ from scrapli.ffi_options import DriverOptions, DriverOptionsPointer
 from scrapli.ffi_types import (
     Cancel,
     CapabilitiesCallbackWrapper,
+    CStringWithLen,
     DriverPointer,
     IntPointer,
     NetconfCapabilitesCallback,
@@ -40,10 +40,10 @@ from scrapli.ffi_types import (
     U64Pointer,
     ZigSlice,
     ZigU64Slice,
-    c_string_len,
     ffi_logger_callback_wrapper,
     ffi_logger_level,
     to_c_string,
+    to_c_string_with_len,
 )
 from scrapli.helper import (
     wait_for_available_operation_result,
@@ -369,8 +369,8 @@ class Options:
     capabilities_callback: Callable[[list[str]], list[str]] | None = None
     close_force: bool = False
 
-    _error_tag: c_char_p | None = field(init=False, default=None, repr=False)
-    _preferred_version: c_char_p | None = field(init=False, default=None, repr=False)
+    _error_tag: CStringWithLen | None = field(init=False, default=None, repr=False)
+    _preferred_version: CStringWithLen | None = field(init=False, default=None, repr=False)
     _capabilities_callback: NetconfCapabilitesCallback | None = field(
         init=False, default=None, repr=False
     )
@@ -392,18 +392,16 @@ class Options:
 
         """
         if self.error_tag is not None:
-            self._error_tag = to_c_string(self.error_tag)
+            self._error_tag = to_c_string_with_len(self.error_tag)
 
-            options.contents.netconf.error_tag = self._error_tag
-            options.contents.netconf.error_tag_len = c_size_t(c_string_len(self.error_tag))
+            options.contents.netconf.error_tag = self._error_tag.ptr
+            options.contents.netconf.error_tag_len = c_size_t(self._error_tag.len)
 
         if self.preferred_version is not None:
-            self._preferred_version = to_c_string(self.preferred_version)
+            self._preferred_version = to_c_string_with_len(self.preferred_version)
 
-            options.contents.netconf.preferred_version = self._preferred_version
-            options.contents.netconf.preferred_version_len = c_size_t(
-                c_string_len(self.preferred_version)
-            )
+            options.contents.netconf.preferred_version = self._preferred_version.ptr
+            options.contents.netconf.preferred_version_len = c_size_t(self._preferred_version.len)
 
         if self.message_poll_interval_ns is not None:
             options.contents.netconf.message_poll_interval = pointer(

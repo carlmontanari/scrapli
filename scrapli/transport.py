@@ -1,12 +1,12 @@
 """scrapli.transport"""
 
 from abc import ABC, abstractmethod
-from ctypes import c_bool, c_char_p, c_size_t, c_uint8, c_uint16, pointer
+from ctypes import c_bool, c_size_t, c_uint8, c_uint16, pointer
 from dataclasses import dataclass, field
 from enum import Enum
 
 from scrapli.ffi_options import DriverOptionsPointer
-from scrapli.ffi_types import c_string_len, to_c_string
+from scrapli.ffi_types import CStringWithLen, to_c_string_with_len
 
 
 class TransportKind(str, Enum):
@@ -140,11 +140,11 @@ class BinOptions(Options):
     term_height: int | None = None
     term_width: int | None = None
 
-    _bin: c_char_p | None = field(init=False, default=None, repr=False)
-    _extra_open_args: c_char_p | None = field(init=False, default=None, repr=False)
-    _override_open_args: c_char_p | None = field(init=False, default=None, repr=False)
-    _ssh_config_path: c_char_p | None = field(init=False, default=None, repr=False)
-    _known_hosts_path: c_char_p | None = field(init=False, default=None, repr=False)
+    _bin: CStringWithLen | None = field(init=False, default=None, repr=False)
+    _extra_open_args: CStringWithLen | None = field(init=False, default=None, repr=False)
+    _override_open_args: CStringWithLen | None = field(init=False, default=None, repr=False)
+    _ssh_config_path: CStringWithLen | None = field(init=False, default=None, repr=False)
+    _known_hosts_path: CStringWithLen | None = field(init=False, default=None, repr=False)
 
     def apply(self, *, options: DriverOptionsPointer) -> None:
         """
@@ -163,43 +163,39 @@ class BinOptions(Options):
 
         """
         if self.bin is not None:
-            self._bin = to_c_string(self.bin)
+            self._bin = to_c_string_with_len(self.bin)
 
-            options.contents.transport.bin.bin = self._bin
-            options.contents.transport.bin.bin_len = c_size_t(c_string_len(self.bin))
+            options.contents.transport.bin.bin = self._bin.ptr
+            options.contents.transport.bin.bin_len = c_size_t(self._bin.len)
 
         if self.extra_open_args is not None:
             joined_extra_open_args = " ".join(self.extra_open_args)
-            self._extra_open_args = to_c_string(joined_extra_open_args)
+            self._extra_open_args = to_c_string_with_len(joined_extra_open_args)
 
-            options.contents.transport.bin.extra_open_args = self._extra_open_args
-            options.contents.transport.bin.extra_open_args_len = c_size_t(
-                c_string_len(joined_extra_open_args)
-            )
+            options.contents.transport.bin.extra_open_args = self._extra_open_args.ptr
+            options.contents.transport.bin.extra_open_args_len = c_size_t(self._extra_open_args.len)
 
         if self.override_open_args is not None:
             joined_override_open_args = " ".join(self.override_open_args)
-            self._override_open_args = to_c_string(joined_override_open_args)
+            self._override_open_args = to_c_string_with_len(joined_override_open_args)
 
-            options.contents.transport.bin.override_open_args = self._override_open_args
+            options.contents.transport.bin.override_open_args = self._override_open_args.ptr
             options.contents.transport.bin.override_open_args_len = c_size_t(
-                c_string_len(joined_override_open_args)
+                self._override_open_args.len
             )
 
         if self.ssh_config_path is not None:
-            self._ssh_config_path = to_c_string(self.ssh_config_path)
+            self._ssh_config_path = to_c_string_with_len(self.ssh_config_path)
 
-            options.contents.transport.bin.ssh_config_path = self._ssh_config_path
-            options.contents.transport.bin.ssh_config_path_len = c_size_t(
-                c_string_len(self.ssh_config_path)
-            )
+            options.contents.transport.bin.ssh_config_path = self._ssh_config_path.ptr
+            options.contents.transport.bin.ssh_config_path_len = c_size_t(self._ssh_config_path.len)
 
         if self.known_hosts_path is not None:
-            self._known_hosts_path = to_c_string(self.known_hosts_path)
+            self._known_hosts_path = to_c_string_with_len(self.known_hosts_path)
 
-            options.contents.transport.bin.known_hosts_path = self._known_hosts_path
+            options.contents.transport.bin.known_hosts_path = self._known_hosts_path.ptr
             options.contents.transport.bin.known_hosts_path_len = c_size_t(
-                c_string_len(self.known_hosts_path)
+                self._known_hosts_path.len
             )
 
         if self.enable_strict_key is not None:
@@ -249,12 +245,14 @@ class Ssh2Options(Options):
     proxy_jump_private_key_passphrase: str | None = None
     proxy_jump_libssh2_trace: bool | None = None
 
-    _known_hosts_path: c_char_p | None = field(init=False, default=None, repr=False)
-    _proxy_jump_host: c_char_p | None = field(init=False, default=None, repr=False)
-    _proxy_jump_username: c_char_p | None = field(init=False, default=None, repr=False)
-    _proxy_jump_password: c_char_p | None = field(init=False, default=None, repr=False)
-    _proxy_jump_private_key_path: c_char_p | None = field(init=False, default=None, repr=False)
-    _proxy_jump_private_key_passphrase: c_char_p | None = field(
+    _known_hosts_path: CStringWithLen | None = field(init=False, default=None, repr=False)
+    _proxy_jump_host: CStringWithLen | None = field(init=False, default=None, repr=False)
+    _proxy_jump_username: CStringWithLen | None = field(init=False, default=None, repr=False)
+    _proxy_jump_password: CStringWithLen | None = field(init=False, default=None, repr=False)
+    _proxy_jump_private_key_path: CStringWithLen | None = field(
+        init=False, default=None, repr=False
+    )
+    _proxy_jump_private_key_passphrase: CStringWithLen | None = field(
         init=False, default=None, repr=False
     )
 
@@ -275,22 +273,22 @@ class Ssh2Options(Options):
 
         """
         if self.known_hosts_path is not None:
-            self._known_hosts_path = to_c_string(self.known_hosts_path)
+            self._known_hosts_path = to_c_string_with_len(self.known_hosts_path)
 
-            options.contents.transport.ssh2.known_hosts_path = self._known_hosts_path
+            options.contents.transport.ssh2.known_hosts_path = self._known_hosts_path.ptr
             options.contents.transport.ssh2.known_hosts_path_len = c_size_t(
-                c_string_len(self.known_hosts_path)
+                self._known_hosts_path.len
             )
 
         if self.libssh2_trace is not None:
             options.contents.transport.ssh2.libssh2trace = pointer(c_bool(self.libssh2_trace))
 
         if self.proxy_jump_host is not None:
-            self._proxy_jump_host = to_c_string(self.proxy_jump_host)
+            self._proxy_jump_host = to_c_string_with_len(self.proxy_jump_host)
 
-            options.contents.transport.ssh2.proxy_jump_host = self._proxy_jump_host
+            options.contents.transport.ssh2.proxy_jump_host = self._proxy_jump_host.ptr
             options.contents.transport.ssh2.proxy_jump_host_len = c_size_t(
-                c_string_len(self.proxy_jump_host)
+                self._proxy_jump_host.len
             )
         else:
             # if the proxy jump host is None no reason to check anything else, also the host
@@ -305,41 +303,43 @@ class Ssh2Options(Options):
             )
 
         if self.proxy_jump_username is not None:
-            self._proxy_jump_username = to_c_string(self.proxy_jump_username)
+            self._proxy_jump_username = to_c_string_with_len(self.proxy_jump_username)
 
-            options.contents.transport.ssh2.proxy_jump_username = self._proxy_jump_username
+            options.contents.transport.ssh2.proxy_jump_username = self._proxy_jump_username.ptr
             options.contents.transport.ssh2.proxy_jump_username_len = c_size_t(
-                c_string_len(self.proxy_jump_username)
+                self._proxy_jump_username.len
             )
 
         if self.proxy_jump_password is not None:
-            self._proxy_jump_password = to_c_string(self.proxy_jump_password)
+            self._proxy_jump_password = to_c_string_with_len(self.proxy_jump_password)
 
-            options.contents.transport.ssh2.proxy_jump_password = self._proxy_jump_password
+            options.contents.transport.ssh2.proxy_jump_password = self._proxy_jump_password.ptr
             options.contents.transport.ssh2.proxy_jump_password_len = c_size_t(
-                c_string_len(self.proxy_jump_password)
+                self._proxy_jump_password.len
             )
 
         if self.proxy_jump_private_key_path is not None:
-            self._proxy_jump_private_key_path = to_c_string(self.proxy_jump_private_key_path)
+            self._proxy_jump_private_key_path = to_c_string_with_len(
+                self.proxy_jump_private_key_path
+            )
 
             options.contents.transport.ssh2.proxy_jump_private_key_path = (
-                self._proxy_jump_private_key_path
+                self._proxy_jump_private_key_path.ptr
             )
             options.contents.transport.ssh2.proxy_jump_private_key_path_len = c_size_t(
-                c_string_len(self.proxy_jump_private_key_path)
+                self._proxy_jump_private_key_path.len
             )
 
         if self.proxy_jump_private_key_passphrase is not None:
-            self._proxy_jump_private_key_passphrase = to_c_string(
+            self._proxy_jump_private_key_passphrase = to_c_string_with_len(
                 self.proxy_jump_private_key_passphrase
             )
 
             options.contents.transport.ssh2.proxy_jump_private_key_passphrase = (
-                self._proxy_jump_private_key_passphrase
+                self._proxy_jump_private_key_passphrase.ptr
             )
             options.contents.transport.ssh2.proxy_jump_private_key_passphrase_len = c_size_t(
-                c_string_len(self.proxy_jump_private_key_passphrase)
+                self._proxy_jump_private_key_passphrase.len
             )
 
         if self.proxy_jump_libssh2_trace is not None:
@@ -401,7 +401,7 @@ class TestOptions(Options):
 
     f: str | None = None
 
-    _f: c_char_p | None = field(init=False, default=None, repr=False)
+    _f: CStringWithLen | None = field(init=False, default=None, repr=False)
 
     def apply(self, *, options: DriverOptionsPointer) -> None:
         """
@@ -420,7 +420,7 @@ class TestOptions(Options):
 
         """
         if self.f is not None:
-            self._f = to_c_string(self.f)
+            self._f = to_c_string_with_len(self.f)
 
-            options.contents.transport.test.f = self._f
-            options.contents.transport.test.f_len = c_size_t(c_string_len(self.f))
+            options.contents.transport.test.f = self._f.ptr
+            options.contents.transport.test.f_len = c_size_t(self._f.len)
