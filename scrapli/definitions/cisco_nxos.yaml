@@ -1,5 +1,5 @@
 ---
-prompt_pattern: '^\S{,63}[>#$]\s?+$'
+prompt_pattern: '^\S{0,63}[>#$]\s?+$'
 default_mode: 'privileged_exec'
 modes:
   - name: 'exec'
@@ -51,6 +51,9 @@ failure_indicators:
   - '% Invalid command at'
   - '% Invalid parameter'
   - '% Invalid number at'
+  - 'sudo: account validation failure'
+  - 'sudo: a password is required'
+  - ': Permission denied'
 on_open_instructions:
   - enter_mode:
       requested_mode: 'privileged_exec'

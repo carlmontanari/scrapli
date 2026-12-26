@@ -1,0 +1,43 @@
+---
+prompt_pattern: '^.*[#$]\s?$'
+default_mode: 'privileged_exec'
+modes:
+  - name: 'privileged_exec'
+    prompt_pattern: '^[\w.\-@/:]{1,63}#\s?+$'
+    accessible_modes:
+      - name: 'exec'
+        instructions:
+          - send_input:
+              input: 'disable'
+      - name: 'configuration'
+        instructions:
+          - send_input:
+              input: 'configure terminal'
+      - name: 'tclsh'
+        instructions:
+          - send_input:
+              input: 'tclsh'
+failure_indicators:
+  - '% Ambiguous command'
+  - '% Incomplete command'
+  - '% Invalid input detected'
+  - '% Unknown command'
+  - 'syntax error:'
+on_open_instructions:
+  - enter_mode:
+      requested_mode: 'privileged_exec'
+  - send_input:
+      input: 'paginate false'
+  - send_input:
+      input: 'screen-width 256'
+  - send_input:
+      input: 'complete-on-space false'
+  - send_input:
+      input: 'leaf-prompting false'
+on_close_instructions:
+  - enter_mode:
+      requested_mode: 'privileged_exec'
+  - write:
+      input: 'exit'
+ntc_templates_platform: ''
+genie_platform: ''
