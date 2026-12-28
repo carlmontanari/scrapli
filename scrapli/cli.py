@@ -729,18 +729,6 @@ class Cli:
         finally:
             self.ffi_mapping.shared_mapping.free_driver_options(options_ptr=options_ptr)
 
-    def _open(
-        self,
-        *,
-        operation_id_ptr: OperationIdPointer,
-        cancel: Cancel,
-    ) -> None:
-        self.ffi_mapping.cli_mapping.open(
-            ptr=self._ptr_or_exception(),
-            operation_id_ptr=operation_id_ptr,
-            cancel=cancel._to_ffi(),
-        )
-
     @handle_operation_timeout
     def _open_post_alloc(
         self,
@@ -753,7 +741,11 @@ class Cli:
 
         operation_id_ptr = pointer(c_uint32(0))
 
-        self._open(operation_id_ptr=operation_id_ptr, cancel=cancel)
+        self.ffi_mapping.cli_mapping.open(
+            ptr=self._ptr_or_exception(),
+            operation_id_ptr=operation_id_ptr,
+            cancel=cancel._to_ffi(),
+        )
 
         return self._get_result(operation_id_ptr=operation_id_ptr, cancel=cancel)
 
@@ -769,7 +761,11 @@ class Cli:
 
         operation_id_ptr = pointer(c_uint32(0))
 
-        self._open(operation_id_ptr=operation_id_ptr, cancel=cancel)
+        self.ffi_mapping.cli_mapping.open(
+            ptr=self._ptr_or_exception(),
+            operation_id_ptr=operation_id_ptr,
+            cancel=cancel._to_ffi(),
+        )
 
         return await self._get_result_async(operation_id_ptr=operation_id_ptr, cancel=cancel)
 
@@ -851,20 +847,6 @@ class Cli:
 
             raise
 
-    def _close(
-        self,
-        *,
-        operation_id_ptr: OperationIdPointer,
-        cancel: Cancel,
-        force: c_bool,
-    ) -> None:
-        self.ffi_mapping.cli_mapping.close(
-            ptr=self._ptr_or_exception(),
-            operation_id_ptr=operation_id_ptr,
-            cancel=cancel._to_ffi(),
-            force=force,
-        )
-
     @handle_operation_timeout
     def close(
         self,
@@ -898,7 +880,12 @@ class Cli:
         operation_id_ptr = pointer(c_uint32(0))
         _force = c_bool(force)
 
-        self._close(operation_id_ptr=operation_id_ptr, cancel=cancel, force=_force)
+        self.ffi_mapping.cli_mapping.close(
+            ptr=self._ptr_or_exception(),
+            operation_id_ptr=operation_id_ptr,
+            cancel=cancel._to_ffi(),
+            force=_force,
+        )
 
         result = self._get_result(operation_id_ptr=operation_id_ptr, cancel=cancel)
 
@@ -939,7 +926,12 @@ class Cli:
         operation_id_ptr = pointer(c_uint32(0))
         _force = c_bool(force)
 
-        self._close(operation_id_ptr=operation_id_ptr, cancel=cancel, force=_force)
+        self.ffi_mapping.cli_mapping.close(
+            ptr=self._ptr_or_exception(),
+            operation_id_ptr=operation_id_ptr,
+            cancel=cancel._to_ffi(),
+            force=_force,
+        )
 
         result = await self._get_result_async(operation_id_ptr=operation_id_ptr, cancel=cancel)
 
