@@ -21,7 +21,6 @@ from types import TracebackType
 from scrapli.auth import Options as AuthOptions
 from scrapli.exceptions import (
     AllocationException,
-    FFIException,
     NoMessagesException,
     NotOpenedException,
     operation_exception,
@@ -645,18 +644,24 @@ class Netconf:
             host=self._host,
             options_ptr=options_ptr,
         )
-        if ptr == 0:  # type: ignore[comparison-overlap]
+        if not ptr:
             raise AllocationException("failed to allocate netconf")
 
         self.ptr = ptr
 
-        poll_fd = int(
-            self.ffi_mapping.shared_mapping.get_poll_fd(
-                ptr=self._ptr_or_exception(),
+        try:
+            poll_fd = int(
+                self.ffi_mapping.shared_mapping.get_poll_fd(
+                    ptr=self._ptr_or_exception(),
+                )
             )
-        )
-        if poll_fd <= 0:
-            raise AllocationException("failed to allocate poll fd")
+            if poll_fd <= 0:
+                raise AllocationException("failed to allocate poll fd")
+        except BaseException:
+            if self.ptr is not None:
+                self._free()
+
+            raise
 
         self.poll_fd = poll_fd
 
@@ -734,41 +739,27 @@ class Netconf:
 
     def _open_alloc(self) -> None:
         options_ptr = self.ffi_mapping.shared_mapping.alloc_driver_options()
-        options = cast(options_ptr, POINTER(DriverOptions))
-
-        options.contents.apply(
-            logger_callback=self.logger_callback,
-            logger_level=ffi_logger_level(logger=self.logger),
-            port=self.port,
-            transport_kind=self.transport_options.transport_kind._to_ffi(),
-        )
-
-        self.options.apply(options=options)
-        self.auth_options.apply(options=options)
-        self.session_options.apply(options=options)
-        self.transport_options.apply(options=options)
+        if not options_ptr:
+            raise AllocationException("failed to allocate driver options")
 
         try:
+            options = cast(options_ptr, POINTER(DriverOptions))
+
+            options.contents.apply(
+                logger_callback=self.logger_callback,
+                logger_level=ffi_logger_level(logger=self.logger),
+                port=self.port,
+                transport_kind=self.transport_options.transport_kind._to_ffi(),
+            )
+
+            self.options.apply(options=options)
+            self.auth_options.apply(options=options)
+            self.session_options.apply(options=options)
+            self.transport_options.apply(options=options)
+
             self._alloc(options_ptr=options_ptr)
         finally:
             self.ffi_mapping.shared_mapping.free_driver_options(options_ptr=options_ptr)
-
-    def _open(
-        self,
-        *,
-        operation_id_ptr: OperationIdPointer,
-        cancel: Cancel,
-    ) -> None:
-        try:
-            self.ffi_mapping.netconf_mapping.open(
-                ptr=self._ptr_or_exception(),
-                operation_id_ptr=operation_id_ptr,
-                cancel=cancel._to_ffi(),
-            )
-        except FFIException:
-            self._free()
-
-            raise
 
     @handle_operation_timeout
     def _open_post_alloc(
@@ -782,7 +773,11 @@ class Netconf:
 
         operation_id_ptr = OperationIdPointer(c_uint32(0))
 
-        self._open(operation_id_ptr=operation_id_ptr, cancel=cancel)
+        self.ffi_mapping.netconf_mapping.open(
+            ptr=self._ptr_or_exception(),
+            operation_id_ptr=operation_id_ptr,
+            cancel=cancel._to_ffi(),
+        )
 
         return self._get_result(operation_id_ptr=operation_id_ptr, cancel=cancel)
 
@@ -798,7 +793,11 @@ class Netconf:
 
         operation_id_ptr = OperationIdPointer(c_uint32(0))
 
-        self._open(operation_id_ptr=operation_id_ptr, cancel=cancel)
+        self.ffi_mapping.netconf_mapping.open(
+            ptr=self._ptr_or_exception(),
+            operation_id_ptr=operation_id_ptr,
+            cancel=cancel._to_ffi(),
+        )
 
         return await self._get_result_async(operation_id_ptr=operation_id_ptr, cancel=cancel)
 
@@ -829,7 +828,18 @@ class Netconf:
         # decorator sets the timeout on the (allocated) driver
         self._open_alloc()
 
-        return self._open_post_alloc(operation_timeout_ns=operation_timeout_ns, cancel=cancel)
+        try:
+            return self._open_post_alloc(operation_timeout_ns=operation_timeout_ns, cancel=cancel)
+        except BaseException as exc:
+            if not isinstance(exc, Exception):
+                # interrupted by something not libscrapli (async cancellation, signal), stop the
+                # libscrapli operation so we dont block waiting for it -- see #449/#450
+                cancel.cancel()
+
+            if self.ptr is not None:
+                self._free()
+
+            raise
 
     async def open_async(
         self,
@@ -858,23 +868,20 @@ class Netconf:
         # decorator sets the timeout on the (allocated) driver
         self._open_alloc()
 
-        return await self._open_post_alloc_async(
-            operation_timeout_ns=operation_timeout_ns, cancel=cancel
-        )
+        try:
+            return await self._open_post_alloc_async(
+                operation_timeout_ns=operation_timeout_ns, cancel=cancel
+            )
+        except BaseException as exc:
+            if not isinstance(exc, Exception):
+                # interrupted by something not libscrapli (async cancellation, signal), stop the
+                # libscrapli operation so we dont block waiting for it -- see #449/#450
+                cancel.cancel()
 
-    def _close(
-        self,
-        *,
-        operation_id_ptr: OperationIdPointer,
-        cancel: Cancel,
-        force: c_bool,
-    ) -> None:
-        self.ffi_mapping.netconf_mapping.close(
-            ptr=self._ptr_or_exception(),
-            operation_id_ptr=operation_id_ptr,
-            cancel=cancel._to_ffi(),
-            force=force,
-        )
+            if self.ptr is not None:
+                self._free()
+
+            raise
 
     @handle_operation_timeout
     def close(
@@ -909,7 +916,12 @@ class Netconf:
         operation_id_ptr = OperationIdPointer(c_uint32(0))
         _force = c_bool(force)
 
-        self._close(operation_id_ptr=operation_id_ptr, cancel=cancel, force=_force)
+        self.ffi_mapping.netconf_mapping.close(
+            ptr=self._ptr_or_exception(),
+            operation_id_ptr=operation_id_ptr,
+            cancel=cancel._to_ffi(),
+            force=_force,
+        )
 
         result = self._get_result(operation_id_ptr=operation_id_ptr, cancel=cancel)
 
@@ -950,7 +962,12 @@ class Netconf:
         operation_id_ptr = OperationIdPointer(c_uint32(0))
         _force = c_bool(force)
 
-        self._close(operation_id_ptr=operation_id_ptr, cancel=cancel, force=_force)
+        self.ffi_mapping.netconf_mapping.close(
+            ptr=self._ptr_or_exception(),
+            operation_id_ptr=operation_id_ptr,
+            cancel=cancel._to_ffi(),
+            force=_force,
+        )
 
         result = await self._get_result_async(operation_id_ptr=operation_id_ptr, cancel=cancel)
 

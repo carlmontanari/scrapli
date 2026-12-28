@@ -1,8 +1,11 @@
+import asyncio
+import os
 import socket
+import time
 
 import pytest
 
-from scrapli import Cli, Netconf
+from scrapli import Cli, Netconf, SessionOptions, TransportSsh2Options
 from scrapli.exceptions import (
     CancelledException,
     DriverException,
@@ -93,9 +96,74 @@ def closed_port():
         return s.getsockname()[1]
 
 
+@pytest.fixture
+def silent_tcp_port():
+    """A localhost TCP listener that accepts connections but never sends an SSH banner."""
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+
+        yield server.getsockname()[1]
+
+
+def _record_poll_fd(conn) -> list[int]:
+    """Records the poll fd allocated during open -- a failed open resets conn.poll_fd to 0."""
+    poll_fds: list[int] = []
+    orig_alloc = conn._alloc
+
+    def _alloc(**kwargs) -> None:
+        orig_alloc(**kwargs)
+        poll_fds.append(conn.poll_fd)
+
+    conn._alloc = _alloc
+
+    return poll_fds
+
+
+def _assert_driver_freed(conn, poll_fds: list[int]) -> None:
+    assert conn.ptr is None
+    assert len(poll_fds) == 1
+
+    # libscrapli closes the poll fd when the driver is freed
+    with pytest.raises(OSError):
+        os.fstat(poll_fds[0])
+
+
 @pytest.mark.parametrize(argnames="driver", argvalues=(Cli, Netconf), ids=("cli", "netconf"))
 def test_open_connection_refused(driver, closed_port):
+    conn = driver(host="127.0.0.1", port=closed_port)
+    poll_fds = _record_poll_fd(conn)
+
     with pytest.raises(SessionException) as exc:
-        driver(host="127.0.0.1", port=closed_port).open()
+        conn.open()
 
     assert "connection refused" in str(exc.value)
+
+    _assert_driver_freed(conn, poll_fds)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(argnames="driver", argvalues=(Cli, Netconf), ids=("cli", "netconf"))
+async def test_open_async_cancelled_frees_driver(driver, silent_tcp_port):
+    # a long operation timeout -- if the in flight open were not cancelled, freeing the driver
+    # would block until libscrapli gave up on the silent host
+    conn = driver(
+        host="127.0.0.1",
+        port=silent_tcp_port,
+        transport_options=TransportSsh2Options(),
+        session_options=SessionOptions(operation_timeout_ns=10_000_000_000),
+    )
+    poll_fds = _record_poll_fd(conn)
+
+    task = asyncio.create_task(conn.open_async())
+    await asyncio.sleep(0.1)
+
+    start = time.monotonic()
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert time.monotonic() - start < 2  # noqa:PLR2004
+
+    _assert_driver_freed(conn, poll_fds)

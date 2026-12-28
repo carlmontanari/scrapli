@@ -697,10 +697,14 @@ class LibScrapliNetconfMapping:
             FFIException: if submitting the open operation failed
 
         """
-        self._open(
-            ptr,
-            operation_id_ptr,
-            cancel,
+        LibScrapliFFIResult(
+            self._open(
+                ptr,
+                operation_id_ptr,
+                cancel,
+            )
+        ).raise_if_error(
+            message="failed submitting open operation",
         )
 
     def close(
