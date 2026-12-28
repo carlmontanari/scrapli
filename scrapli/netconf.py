@@ -821,7 +821,6 @@ class Netconf:
             OpenException: if the operation fails
 
         """
-        owns_cancel = cancel is None
         if cancel is None:
             cancel = Cancel()
 
@@ -832,7 +831,9 @@ class Netconf:
         try:
             return self._open_post_alloc(operation_timeout_ns=operation_timeout_ns, cancel=cancel)
         except BaseException as exc:
-            if owns_cancel or not isinstance(exc, Exception):
+            if not isinstance(exc, Exception):
+                # interrupted by something not libscrapli (async cancellation, signal), stop the
+                # libscrapli operation so we dont block waiting for it -- see #449/#450
                 cancel.cancel()
 
             if self.ptr is not None:
@@ -860,7 +861,6 @@ class Netconf:
             OpenException: if the operation fails
 
         """
-        owns_cancel = cancel is None
         if cancel is None:
             cancel = Cancel()
 
@@ -873,7 +873,9 @@ class Netconf:
                 operation_timeout_ns=operation_timeout_ns, cancel=cancel
             )
         except BaseException as exc:
-            if owns_cancel or not isinstance(exc, Exception):
+            if not isinstance(exc, Exception):
+                # interrupted by something not libscrapli (async cancellation, signal), stop the
+                # libscrapli operation so we dont block waiting for it -- see #449/#450
                 cancel.cancel()
 
             if self.ptr is not None:
